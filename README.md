@@ -103,7 +103,7 @@ Sample data, captured from the release build.
 
 ## Try It
 
-A pre-built APK is available at [`assets/apk/smart_budget_app.apk`](assets/apk/smart_budget_app.apk).
+Download the latest APK from [GitHub Releases](https://github.com/tz-thantzin/smart_budget_app/releases/latest), or get it [directly](https://github.com/tz-thantzin/smart_budget_app/releases/latest/download/smart_budget_app.apk).
 
 To install on an Android device:
 1. Enable **Install unknown apps** in device settings.

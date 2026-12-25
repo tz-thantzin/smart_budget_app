@@ -1,84 +1,79 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:budget_app/core/extensions/build_context_extensions.dart';
-import 'package:budget_app/core/constants/app_currency.dart';
-import 'package:budget_app/core/shared_widgets/app_selection_field.dart';
+import 'package:budget_app/core/shared_widgets/app_panel.dart';
 import 'package:budget_app/core/shared_widgets/app_scaffold.dart';
+import 'package:budget_app/core/shared_widgets/app_state_views.dart';
 import 'package:budget_app/core/utils/formatters.dart';
 import 'package:budget_app/domain/entities/budget_entity.dart';
-import 'package:budget_app/domain/entities/category_entity.dart';
 import 'package:budget_app/domain/entities/enums.dart';
-import 'package:budget_app/router/app_routes.dart';
 import 'package:budget_app/presentation/viewmodels/budget_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/category_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/settings_viewmodel.dart';
-import 'package:budget_app/presentation/viewmodels/transaction_viewmodel.dart';
+import 'package:budget_app/presentation/widgets/amount_field.dart';
+import 'package:budget_app/presentation/widgets/budget_tile.dart';
+import 'package:budget_app/presentation/widgets/category_avatar.dart';
+import 'package:budget_app/presentation/widgets/category_chips.dart';
+import 'package:budget_app/router/app_routes.dart';
 
 class BudgetListScreen extends ConsumerWidget {
   const BudgetListScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final budgets = ref.watch(budgetViewModelProvider);
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
-    final categories = ref
-        .watch(categoryViewModelProvider)
-        .maybeWhen(data: (items) => items, orElse: () => <CategoryEntity>[]);
     final l10n = context.localization;
+    final categories = ref.watch(categoryListProvider);
     return AppScaffold(
       title: l10n.budgets,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final changed = await context.push<bool>(AppRoutes.addEditBudget);
-          if (changed == true) {
-            ref.invalidate(budgetViewModelProvider);
-          }
-        },
+        heroTag: null,
+        onPressed: () => context.push(AppRoutes.addEditBudget),
         icon: const Icon(Icons.add_rounded),
         label: Text(l10n.setBudget),
       ),
-      child: budgets.when(
-        data: (items) => ListView(
-          padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
-          children: items
-              .map(
-                (e) => _BudgetCard(
-                  title: e.title,
-                  period: e.periodType.name,
-                  limit: Formatters.currency(
-                    e.amountLimit,
-                    currencyCode: currencyCode,
+      child: ref
+          .watch(budgetViewModelProvider)
+          .when(
+            data: (budgets) => budgets.isEmpty
+                ? AppEmptyView(
+                    icon: Icons.savings_outlined,
+                    message: l10n.noBudgetsYet,
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 96.h),
+                    itemCount: budgets.length,
+                    separatorBuilder: (_, _) => SizedBox(height: 10.h),
+                    itemBuilder: (context, index) {
+                      final budget = budgets[index];
+                      final category = findCategoryById(
+                        categories,
+                        budget.categoryId,
+                      );
+                      final period = budgetPeriodLabel(l10n, budget.periodType);
+                      return AppPanel(
+                        padding: EdgeInsets.zero,
+                        children: [
+                          BudgetTile(
+                            budget: budget,
+                            subtitle:
+                                '$period, ${category?.name ?? l10n.allCategories}',
+                            onTap: () => context.push(
+                              AppRoutes.budgetDetail,
+                              extra: budget,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                  spent: Formatters.currency(
-                    e.spentAmount,
-                    currencyCode: currencyCode,
-                  ),
-                  percent: e.usagePercent.clamp(0, 1).toDouble(),
-                  spentLabel: l10n.spent,
-                  limitLabel: l10n.limit,
-                  category:
-                      findCategoryById(categories, e.categoryId)?.name ??
-                      l10n.noCategory,
-                  onTap: () async {
-                    final changed = await context.push<bool>(
-                      AppRoutes.budgetDetail,
-                      extra: e,
-                    );
-                    if (changed == true) {
-                      ref.invalidate(budgetViewModelProvider);
-                    }
-                  },
-                  onDelete: () => _confirmDeleteBudget(context, ref, e.id),
-                ),
-              )
-              .toList(),
-        ),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        loading: () => const Center(child: CircularProgressIndicator()),
-      ),
+            error: (_, _) => AppErrorView(
+              onRetry: () => ref.invalidate(budgetViewModelProvider),
+            ),
+            loading: () => const AppLoadingView(),
+          ),
     );
   }
 }
@@ -95,311 +90,148 @@ class CreateEditBudgetScreen extends ConsumerStatefulWidget {
 
 class _CreateEditBudgetScreenState
     extends ConsumerState<CreateEditBudgetScreen> {
-  late final TextEditingController titleCtrl;
-  late final TextEditingController amountCtrl;
-  late BudgetPeriodType period;
-  String? categoryId;
-
-  bool get isEditing => widget.budget != null;
+  late final TextEditingController _title;
+  late final TextEditingController _amount;
+  late BudgetPeriodType _period;
+  String? _categoryId;
+  String? _currencyCode;
+  bool _showAmountError = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    titleCtrl = TextEditingController(text: widget.budget?.title ?? '');
-    amountCtrl = TextEditingController(
-      text: widget.budget?.amountLimit.toStringAsFixed(2) ?? '',
+    final budget = widget.budget;
+    _title = TextEditingController(text: budget?.title);
+    _amount = TextEditingController(
+      text: budget == null
+          ? null
+          : Formatters.editableAmount(budget.amountLimit),
     );
-    period = widget.budget?.periodType ?? BudgetPeriodType.monthly;
-    categoryId = widget.budget?.categoryId;
+    _period = budget?.periodType ?? BudgetPeriodType.monthly;
+    _categoryId = budget?.categoryId;
+    _currencyCode = budget?.currencyCode;
   }
 
   @override
   void dispose() {
-    titleCtrl.dispose();
-    amountCtrl.dispose();
+    _title.dispose();
+    _amount.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.localization;
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
-    final categories = ref
-        .watch(categoryViewModelProvider)
-        .maybeWhen(data: (items) => items, orElse: () => <CategoryEntity>[]);
-    categoryId = validatedCategoryId(categoryId, categories);
+    final budget = widget.budget;
     return AppScaffold(
-      title: l10n.saveBudget,
+      title: budget == null ? l10n.setBudget : l10n.editBudget,
       actions: [
-        if (isEditing)
+        if (budget != null)
           IconButton(
             tooltip: l10n.delete,
-            onPressed: () => _confirmDeleteBudget(
-              context,
-              ref,
-              widget.budget!.id,
-              popAfterDelete: true,
-            ),
+            onPressed: () => _deleteBudget(context, ref, budget.id),
             icon: const Icon(Icons.delete_outline_rounded),
           ),
       ],
+      bottomAction: FilledButton(
+        onPressed: _isSaving ? null : _save,
+        child: Text(budget == null ? l10n.saveBudget : l10n.saveChanges),
+      ),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 16.h),
         children: [
-          _BudgetPanel(
-            children: [
-              Text(
-                l10n.budgetSetup,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              SizedBox(height: 16.h),
-              TextField(
-                controller: titleCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.budgetTitle,
-                  prefixIcon: Icon(Icons.savings_rounded),
+          SegmentedButton<BudgetPeriodType>(
+            showSelectedIcon: false,
+            segments: [
+              for (final period in BudgetPeriodType.values)
+                ButtonSegment(
+                  value: period,
+                  label: Text(budgetPeriodLabel(l10n, period)),
                 ),
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText:
-                      '${l10n.limitAmount} (${AppCurrency.fromCode(currencyCode).symbol})',
-                  prefixIcon: Icon(Icons.payments_rounded),
-                ),
-              ),
-              SizedBox(height: 12.h),
-              AppSelectionField<BudgetPeriodType>(
-                label: l10n.period,
-                title: l10n.period,
-                selectedValue: period,
-                prefixIcon: const Icon(Icons.date_range_rounded),
-                options: BudgetPeriodType.values
-                    .map(
-                      (value) =>
-                          AppSelectionOption(value: value, label: value.name),
-                    )
-                    .toList(),
-                onSelected: (value) => setState(() => period = value),
-              ),
-              SizedBox(height: 12.h),
-              _BudgetCategoryDropdown(
-                label: l10n.categoryOptional,
-                categories: categories,
-                value: categoryId,
-                noneLabel: l10n.noCategory,
-                onChanged: (value) => setState(() => categoryId = value),
-              ),
-              SizedBox(height: 18.h),
-              FilledButton.icon(
-                onPressed: () async {
-                  final amount =
-                      double.tryParse(amountCtrl.text.trim()) ??
-                      widget.budget?.amountLimit ??
-                      0;
-                  final title = titleCtrl.text.trim();
-
-                  if (isEditing) {
-                    final budget = widget.budget!;
-                    await ref
-                        .read(budgetViewModelProvider.notifier)
-                        .updateBudget(
-                          budget.copyWith(
-                            title: title,
-                            amountLimit: amount,
-                            categoryId: categoryId,
-                            periodType: period,
-                          ),
-                        );
-                  } else {
-                    await ref
-                        .read(budgetViewModelProvider.notifier)
-                        .addBudget(
-                          title: title,
-                          amountLimit: amount,
-                          periodType: period,
-                          categoryId: categoryId,
-                        );
-                  }
-                  if (!context.mounted) return;
-                  context.pop(true);
-                },
-                icon: const Icon(Icons.check_rounded),
-                label: Text(isEditing ? l10n.saveChanges : l10n.saveBudget),
-              ),
             ],
+            selected: {_period},
+            onSelectionChanged: (selection) =>
+                setState(() => _period = selection.first),
+          ),
+          SizedBox(height: 20.h),
+          AmountField(
+            controller: _amount,
+            label: l10n.limitAmount,
+            currencyCode:
+                _currencyCode ?? ref.watch(currentCurrencyCodeProvider),
+            errorText: _showAmountError ? l10n.enterAmount : null,
+            onChanged: (_) {
+              if (_showAmountError) setState(() => _showAmountError = false);
+            },
+            onCurrencyChanged: (code) => setState(() => _currencyCode = code),
+          ),
+          SizedBox(height: 20.h),
+          CategoryChips(
+            categories: expenseCategories(ref.watch(categoryListProvider)),
+            selectedId: _categoryId,
+            noneLabel: l10n.allCategories,
+            onSelected: (id) => setState(() => _categoryId = id),
+          ),
+          SizedBox(height: 16.h),
+          TextField(
+            controller: _title,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: l10n.titleOptional,
+              prefixIcon: const Icon(Icons.edit_note_rounded),
+            ),
           ),
         ],
       ),
     );
   }
-}
 
-class _BudgetCard extends StatelessWidget {
-  const _BudgetCard({
-    required this.title,
-    required this.period,
-    required this.limit,
-    required this.spent,
-    required this.percent,
-    required this.spentLabel,
-    required this.limitLabel,
-    required this.category,
-    required this.onTap,
-    required this.onDelete,
-  });
+  Future<void> _save() async {
+    final amount = Formatters.parseAmount(_amount.text);
+    if (amount == null || amount <= 0) {
+      setState(() => _showAmountError = true);
+      return;
+    }
 
-  final String title;
-  final String period;
-  final String limit;
-  final String spent;
-  final double percent;
-  final String spentLabel;
-  final String limitLabel;
-  final String category;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: 12.h),
-      child: Material(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(20.r),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20.r),
-          child: Container(
-            padding: EdgeInsets.all(16.w),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20.r),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.savings_rounded,
-                        color: theme.colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Text(title, style: theme.textTheme.titleMedium),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(period, style: theme.textTheme.bodySmall),
-                        Text(
-                          category,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(width: 4.w),
-                    IconButton(
-                      tooltip: context.localization.delete,
-                      onPressed: onDelete,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 16.h),
-                LinearProgressIndicator(
-                  value: percent,
-                  minHeight: 9,
-                  borderRadius: BorderRadius.circular(20.r),
-                ),
-                SizedBox(height: 10.h),
-                Row(
-                  children: [
-                    Expanded(child: Text('$spentLabel $spent')),
-                    Text(
-                      '$limitLabel $limit',
-                      style: theme.textTheme.labelLarge,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+    setState(() => _isSaving = true);
+    try {
+      final viewModel = ref.read(budgetViewModelProvider.notifier);
+      final budget = widget.budget;
+      if (budget == null) {
+        await viewModel.addBudget(
+          title: _resolvedTitle(),
+          amountLimit: amount,
+          periodType: _period,
+          categoryId: _categoryId,
+          currencyCode: _currencyCode,
+        );
+      } else {
+        await viewModel.updateBudget(
+          budget.copyWith(
+            title: _resolvedTitle(),
+            amountLimit: amount,
+            categoryId: _categoryId,
+            periodType: _period,
+            currencyCode: _currencyCode,
           ),
-        ),
-      ),
-    );
+        );
+      }
+      if (!mounted) return;
+      context.pop(true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
-}
 
-class _BudgetCategoryDropdown extends StatelessWidget {
-  const _BudgetCategoryDropdown({
-    required this.label,
-    required this.categories,
-    required this.value,
-    required this.noneLabel,
-    required this.onChanged,
-  });
-
-  final String label;
-  final List<CategoryEntity> categories;
-  final String? value;
-  final String noneLabel;
-  final ValueChanged<String?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppSelectionField<String?>(
-      label: label,
-      title: label,
-      selectedValue: value,
-      prefixIcon: const Icon(Icons.category_rounded),
-      options: [
-        AppSelectionOption<String?>(value: null, label: noneLabel),
-        ...expenseCategories(categories).map(
-          (category) => AppSelectionOption<String?>(
-            value: category.id,
-            label: category.name,
-          ),
-        ),
-      ],
-      onSelected: onChanged,
+  String _resolvedTitle() {
+    final title = _title.text.trim();
+    if (title.isNotEmpty) return title;
+    final category = findCategoryById(
+      ref.read(categoryListProvider),
+      _categoryId,
     );
-  }
-}
-
-class _BudgetPanel extends StatelessWidget {
-  const _BudgetPanel({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.all(18.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(22.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
+    return category?.name ?? context.localization.allCategories;
   }
 }
 
@@ -410,10 +242,10 @@ class BudgetDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.localization;
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
-    final categories = ref
-        .watch(categoryViewModelProvider)
-        .maybeWhen(data: (items) => items, orElse: () => <CategoryEntity>[]);
+    final category = findCategoryById(
+      ref.watch(categoryListProvider),
+      budget.categoryId,
+    );
     return AppScaffold(
       title: l10n.budgetDetail,
       actions: [
@@ -424,72 +256,44 @@ class BudgetDetailScreen extends ConsumerWidget {
               AppRoutes.addEditBudget,
               extra: budget,
             );
-            if (changed == true) {
-              ref.invalidate(budgetViewModelProvider);
-              if (!context.mounted) return;
-              context.pop(true);
-            }
+            if (changed == true && context.mounted) context.pop(true);
           },
-          icon: const Icon(Icons.edit_rounded),
+          icon: const Icon(Icons.edit_outlined),
         ),
         IconButton(
           tooltip: l10n.delete,
-          onPressed: () => _confirmDeleteBudget(
-            context,
-            ref,
-            budget.id,
-            popAfterDelete: true,
-          ),
+          onPressed: () => _deleteBudget(context, ref, budget.id),
           icon: const Icon(Icons.delete_outline_rounded),
         ),
       ],
       child: ListView(
         padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
         children: [
-          _BudgetPanel(
+          AppPanel(
+            children: [
+              Text(budget.title, style: Theme.of(context).textTheme.titleLarge),
+              SizedBox(height: 14.h),
+              BudgetProgress(budget: budget),
+            ],
+          ),
+          SizedBox(height: 16.h),
+          AppPanel(
+            padding: EdgeInsets.symmetric(vertical: 8.h),
             children: [
               ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.savings_rounded)),
-                title: Text(l10n.title),
-                subtitle: Text(budget.title),
-              ),
-              ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.category_rounded),
-                ),
-                title: Text(l10n.categoryOptional),
-                subtitle: Text(
-                  findCategoryById(categories, budget.categoryId)?.name ??
-                      l10n.noCategory,
-                ),
+                leading: CategoryAvatar(category: category),
+                title: Text(l10n.category),
+                subtitle: Text(category?.name ?? l10n.allCategories),
               ),
               ListTile(
                 leading: const CircleAvatar(
                   child: Icon(Icons.date_range_rounded),
                 ),
                 title: Text(l10n.period),
-                subtitle: Text(budget.periodType.name),
-              ),
-              ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.flag_rounded)),
-                title: Text(l10n.limit),
                 subtitle: Text(
-                  Formatters.currency(
-                    budget.amountLimit,
-                    currencyCode: currencyCode,
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.trending_up_rounded),
-                ),
-                title: Text(l10n.spent),
-                subtitle: Text(
-                  Formatters.currency(
-                    budget.spentAmount,
-                    currencyCode: currencyCode,
-                  ),
+                  '${budgetPeriodLabel(l10n, budget.periodType)}\n'
+                  '${Formatters.date(budget.startDate)} - '
+                  '${Formatters.date(budget.endDate)}',
                 ),
               ),
             ],
@@ -500,12 +304,11 @@ class BudgetDetailScreen extends ConsumerWidget {
   }
 }
 
-Future<void> _confirmDeleteBudget(
+Future<void> _deleteBudget(
   BuildContext context,
   WidgetRef ref,
-  String id, {
-  bool popAfterDelete = false,
-}) async {
+  String id,
+) async {
   final l10n = context.localization;
   final confirmed = await showDialog<bool>(
     context: context,
@@ -517,10 +320,9 @@ Future<void> _confirmDeleteBudget(
           onPressed: () => Navigator.pop(dialogContext, false),
           child: Text(l10n.cancel),
         ),
-        FilledButton.icon(
+        FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          icon: const Icon(Icons.delete_outline_rounded),
-          label: Text(l10n.delete),
+          child: Text(l10n.delete),
         ),
       ],
     ),
@@ -529,7 +331,5 @@ Future<void> _confirmDeleteBudget(
   if (confirmed != true || !context.mounted) return;
   await ref.read(budgetViewModelProvider.notifier).deleteBudget(id);
   if (!context.mounted) return;
-  if (popAfterDelete && Navigator.canPop(context)) {
-    context.pop(true);
-  }
+  context.pop(true);
 }

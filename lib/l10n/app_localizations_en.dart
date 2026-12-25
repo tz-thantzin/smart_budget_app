@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -47,9 +48,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get dashboard => 'Dashboard';
-
-  @override
   String get totalBalance => 'Total balance';
 
   @override
@@ -57,9 +55,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get expense => 'Expense';
-
-  @override
-  String get quickActions => 'Quick actions';
 
   @override
   String get add => 'Add';
@@ -80,20 +75,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewAll => 'View all';
 
   @override
-  String get noTransactionsYet => 'No transactions yet';
-
-  @override
   String get topCategories => 'Top categories';
 
   @override
   String get categoriesWillAppearHere => 'Categories will appear here';
-
-  @override
-  String get spendingInsight => 'Spending insight';
-
-  @override
-  String get spendingInsightMessage =>
-      'Track small expenses daily to keep your budget easier to manage.';
 
   @override
   String get security => 'Security';
@@ -134,9 +119,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editCategory => 'Edit category';
 
   @override
-  String get categoryDetails => 'Category details';
-
-  @override
   String get categoryName => 'Category name';
 
   @override
@@ -166,12 +148,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editTransaction => 'Edit Transaction';
-
-  @override
-  String get transactionDetails => 'Transaction details';
-
-  @override
-  String get updateDetails => 'Update details';
 
   @override
   String get title => 'Title';
@@ -217,12 +193,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'This transaction will be removed permanently.';
 
   @override
-  String get budgetSetup => 'Budget setup';
-
-  @override
-  String get budgetTitle => 'Budget Title';
-
-  @override
   String get limitAmount => 'Limit Amount';
 
   @override
@@ -243,12 +213,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get budgetDetail => 'Budget Detail';
-
-  @override
-  String get spent => 'Spent';
-
-  @override
-  String get limit => 'Limit';
 
   @override
   String get budgetAlert => 'Budget alert';
@@ -375,4 +339,89 @@ class AppLocalizationsEn extends AppLocalizations {
   String transactionsHeader(Object count) {
     return 'Transactions ($count)';
   }
+
+  @override
+  String get home => 'Home';
+
+  @override
+  String get allCurrencies => 'All currencies';
+
+  @override
+  String get defaultCurrency => 'Default currency';
+
+  @override
+  String get defaultCurrencyHint =>
+      'New entries start with this currency. You can switch it on each one.';
+
+  @override
+  String get spentThisMonth => 'Spent this month';
+
+  @override
+  String get incomeThisMonth => 'Income this month';
+
+  @override
+  String get addFirstTransaction =>
+      'Add your first expense or income to see it here.';
+
+  @override
+  String get noTransactionsFound => 'Nothing matches these filters.';
+
+  @override
+  String get allDates => 'All dates';
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get titleOptional => 'Title (optional)';
+
+  @override
+  String get enterAmount => 'Enter an amount above 0';
+
+  @override
+  String get editBudget => 'Edit Budget';
+
+  @override
+  String get noBudgetsYet =>
+      'No budgets yet. Set one for each currency you spend in.';
+
+  @override
+  String get allCategories => 'All categories';
+
+  @override
+  String get daily => 'Daily';
+
+  @override
+  String get weekly => 'Weekly';
+
+  @override
+  String get monthly => 'Monthly';
+
+  @override
+  String amountLeft(Object amount) {
+    return '$amount left';
+  }
+
+  @override
+  String amountOver(Object amount) {
+    return '$amount over';
+  }
+
+  @override
+  String get enterCategoryName => 'Enter a category name';
+
+  @override
+  String get color => 'Color';
+
+  @override
+  String get icon => 'Icon';
+
+  @override
+  String get loadFailed => 'Couldn\'t load your data.';
+
+  @override
+  String get tryAgain => 'Try again';
 }

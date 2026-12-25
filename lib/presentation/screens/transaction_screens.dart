@@ -1,40 +1,82 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vibration/vibration.dart';
 
-import 'package:budget_app/core/constants/app_currency.dart';
 import 'package:budget_app/core/extensions/build_context_extensions.dart';
-import 'package:budget_app/core/shared_widgets/app_selection_field.dart';
+import 'package:budget_app/core/shared_widgets/app_panel.dart';
 import 'package:budget_app/core/shared_widgets/app_scaffold.dart';
+import 'package:budget_app/core/shared_widgets/app_state_views.dart';
 import 'package:budget_app/core/utils/formatters.dart';
-import 'package:budget_app/domain/entities/category_entity.dart';
 import 'package:budget_app/domain/entities/enums.dart';
 import 'package:budget_app/domain/entities/transaction_entity.dart';
 import 'package:budget_app/l10n/app_localizations.dart';
-import 'package:budget_app/router/app_routes.dart';
 import 'package:budget_app/presentation/viewmodels/budget_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/category_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/settings_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/transaction_viewmodel.dart';
+import 'package:budget_app/presentation/widgets/add_transaction_button.dart';
+import 'package:budget_app/presentation/widgets/amount_field.dart';
+import 'package:budget_app/presentation/widgets/category_chips.dart';
+import 'package:budget_app/presentation/widgets/currency_chips.dart';
+import 'package:budget_app/presentation/widgets/currency_note.dart';
+import 'package:budget_app/presentation/widgets/transaction_tile.dart';
+import 'package:budget_app/router/app_routes.dart';
 
-class AddTransactionScreen extends ConsumerStatefulWidget {
+class AddTransactionScreen extends StatelessWidget {
   const AddTransactionScreen({super.key});
 
   @override
-  ConsumerState<AddTransactionScreen> createState() =>
-      _AddTransactionScreenState();
+  Widget build(BuildContext context) => const _TransactionForm();
 }
 
-class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
-  final _title = TextEditingController();
-  final _amount = TextEditingController();
-  final _note = TextEditingController();
-  TransactionType _type = TransactionType.expense;
+class EditTransactionScreen extends StatelessWidget {
+  const EditTransactionScreen({required this.transaction, super.key});
+  final TransactionEntity transaction;
+
+  @override
+  Widget build(BuildContext context) =>
+      _TransactionForm(transaction: transaction);
+}
+
+class _TransactionForm extends ConsumerStatefulWidget {
+  const _TransactionForm({this.transaction});
+
+  final TransactionEntity? transaction;
+
+  @override
+  ConsumerState<_TransactionForm> createState() => _TransactionFormState();
+}
+
+class _TransactionFormState extends ConsumerState<_TransactionForm> {
+  late final TextEditingController _title;
+  late final TextEditingController _amount;
+  late final TextEditingController _note;
+  late TransactionType _type;
+  late DateTime _selectedDate;
   String? _categoryId;
-  DateTime _selectedDate = DateTime.now();
+  String? _currencyCode;
+  bool _showAmountError = false;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final transaction = widget.transaction;
+    _title = TextEditingController(text: transaction?.title);
+    _amount = TextEditingController(
+      text: transaction == null
+          ? null
+          : Formatters.editableAmount(transaction.amount),
+    );
+    _note = TextEditingController(text: transaction?.note);
+    _type = transaction?.type ?? TransactionType.expense;
+    _selectedDate = transaction?.dateTime ?? DateTime.now();
+    _categoryId = transaction?.categoryId;
+    _currencyCode = transaction?.currencyCode;
+  }
 
   @override
   void dispose() {
@@ -47,150 +89,241 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.localization;
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
-    final categories = ref
-        .watch(categoryViewModelProvider)
-        .maybeWhen(data: (items) => items, orElse: () => <CategoryEntity>[]);
-    final matchingCategories = categoriesForType(categories, _type);
-    _categoryId = validatedCategoryId(_categoryId, matchingCategories);
-
+    final transaction = widget.transaction;
     return AppScaffold(
-      title: l10n.addTransaction,
+      title: transaction == null ? l10n.addTransaction : l10n.editTransaction,
+      actions: [
+        if (transaction != null)
+          IconButton(
+            tooltip: l10n.delete,
+            onPressed: () async {
+              final deleted = await _confirmDelete(
+                context,
+                ref,
+                transaction.id,
+              );
+              if (deleted && context.mounted) context.pop(true);
+            },
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+      ],
+      bottomAction: FilledButton(
+        onPressed: _isSaving ? null : _save,
+        child: Text(
+          transaction == null ? l10n.saveTransaction : l10n.saveChanges,
+        ),
+      ),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 16.h),
         children: [
-          _FormPanel(
-            children: [
-              Text(
-                l10n.transactionDetails,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              SizedBox(height: 16.h),
-              TextField(
-                controller: _title,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: l10n.title,
-                  prefixIcon: Icon(Icons.edit_note_rounded),
+          SegmentedButton<TransactionType>(
+            showSelectedIcon: false,
+            segments: [
+              for (final type in [
+                TransactionType.expense,
+                TransactionType.income,
+              ])
+                ButtonSegment(
+                  value: type,
+                  label: Text(_transactionTypeLabel(l10n, type)),
                 ),
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: _amount,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText:
-                      '${l10n.amount} (${AppCurrency.fromCode(currencyCode).symbol})',
-                  prefixIcon: Icon(Icons.payments_rounded),
-                ),
-              ),
-              SizedBox(height: 12.h),
-              _DatePickerField(
-                label: l10n.date,
-                value: _selectedDate,
-                onTap: () async {
-                  final picked = await _pickTransactionDate(
-                    context,
-                    _selectedDate,
-                  );
-                  if (picked != null) {
-                    setState(() => _selectedDate = picked);
-                  }
-                },
-              ),
-              SizedBox(height: 12.h),
-              AppSelectionField<TransactionType>(
-                label: l10n.type,
-                title: l10n.type,
-                selectedValue: _type,
-                prefixIcon: const Icon(Icons.swap_vert_rounded),
-                options: TransactionType.values
-                    .map(
-                      (value) => AppSelectionOption(
-                        value: value,
-                        label: _transactionTypeLabel(l10n, value),
-                      ),
-                    )
-                    .toList(),
-                onSelected: (value) => setState(() {
-                  _type = value;
-                  _categoryId = null;
-                }),
-              ),
-              SizedBox(height: 12.h),
-              _CategoryDropdown(
-                label: l10n.categoryOptional,
-                categories: matchingCategories,
-                value: _categoryId,
-                noneLabel: l10n.noCategory,
-                onChanged: (value) => setState(() => _categoryId = value),
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: _note,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: l10n.note,
-                  prefixIcon: const Icon(Icons.notes_rounded),
-                ),
-              ),
-              SizedBox(height: 18.h),
-              FilledButton.icon(
-                onPressed: () async {
-                  await ref
-                      .read(transactionListViewModelProvider.notifier)
-                      .addTransaction(
-                        title: _title.text,
-                        amount: double.tryParse(_amount.text) ?? 0,
-                        type: _type,
-                        categoryId: _categoryId,
-                        walletAccountId: 'w1',
-                        note: _note.text.trim().isEmpty
-                            ? null
-                            : _note.text.trim(),
-                        dateTime: _selectedDate,
-                      );
-                  if (!context.mounted) return;
-                  await _showBudgetAlertIfNeeded(
-                    context,
-                    ref,
-                    _type,
-                    _categoryId,
-                  );
-                  if (!context.mounted) return;
-                  context.pop(true);
-                },
-                icon: const Icon(Icons.check_rounded),
-                label: Text(l10n.saveTransaction),
-              ),
             ],
+            selected: {_type},
+            onSelectionChanged: (selection) => setState(() {
+              _type = selection.first;
+              _categoryId = null;
+            }),
+          ),
+          SizedBox(height: 20.h),
+          AmountField(
+            controller: _amount,
+            label: l10n.amount,
+            currencyCode:
+                _currencyCode ?? ref.watch(currentCurrencyCodeProvider),
+            autofocus: transaction == null,
+            errorText: _showAmountError ? l10n.enterAmount : null,
+            onChanged: (_) {
+              if (_showAmountError) setState(() => _showAmountError = false);
+            },
+            onCurrencyChanged: (code) => setState(() => _currencyCode = code),
+          ),
+          SizedBox(height: 20.h),
+          CategoryChips(
+            categories: categoriesForType(
+              ref.watch(categoryListProvider),
+              _type,
+            ),
+            selectedId: _categoryId,
+            onSelected: (id) => setState(() => _categoryId = id),
+          ),
+          SizedBox(height: 16.h),
+          TextField(
+            controller: _title,
+            textInputAction: TextInputAction.next,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: l10n.titleOptional,
+              prefixIcon: const Icon(Icons.edit_note_rounded),
+            ),
+          ),
+          SizedBox(height: 12.h),
+          _DateField(
+            label: l10n.date,
+            value: _selectedDate,
+            onChanged: (date) => setState(() => _selectedDate = date),
+          ),
+          SizedBox(height: 12.h),
+          TextField(
+            controller: _note,
+            minLines: 1,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: l10n.note,
+              prefixIcon: const Icon(Icons.notes_rounded),
+            ),
           ),
         ],
       ),
     );
   }
+
+  Future<void> _save() async {
+    final amount = Formatters.parseAmount(_amount.text);
+    if (amount == null || amount <= 0) {
+      setState(() => _showAmountError = true);
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      final saved = await _persist(amount);
+      if (!mounted) return;
+      await _showBudgetAlertIfNeeded(context, ref, saved);
+      if (!mounted) return;
+      context.pop(true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<TransactionEntity> _persist(double amount) async {
+    final viewModel = ref.read(transactionListViewModelProvider.notifier);
+    final transaction = widget.transaction;
+    final note = _note.text.trim().isEmpty ? null : _note.text.trim();
+
+    if (transaction == null) {
+      return viewModel.addTransaction(
+        title: _resolvedTitle(),
+        amount: amount,
+        type: _type,
+        categoryId: _categoryId,
+        walletAccountId: 'w1',
+        note: note,
+        dateTime: _selectedDate,
+        currencyCode: _currencyCode,
+      );
+    }
+
+    final updated = transaction.copyWith(
+      title: _resolvedTitle(),
+      amount: amount,
+      type: _type,
+      categoryId: _categoryId ?? '',
+      dateTime: _selectedDate,
+      note: note,
+      currencyCode: _currencyCode,
+      updatedAt: DateTime.now(),
+    );
+    await viewModel.updateTransaction(updated);
+    return updated;
+  }
+
+  String _resolvedTitle() {
+    final title = _title.text.trim();
+    if (title.isNotEmpty) return title;
+    final category = findCategoryById(
+      ref.read(categoryListProvider),
+      _categoryId,
+    );
+    return category?.name ?? _transactionTypeLabel(context.localization, _type);
+  }
 }
 
-class _FormPanel extends StatelessWidget {
-  const _FormPanel({required this.children});
-
-  final List<Widget> children;
+class TransactionDetailScreen extends ConsumerWidget {
+  const TransactionDetailScreen({required this.transaction, super.key});
+  final TransactionEntity transaction;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.all(18.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(22.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.localization;
+    final category = findCategoryById(
+      ref.watch(categoryListProvider),
+      transaction.categoryId,
+    );
+    return AppScaffold(
+      title: l10n.transactionDetail,
+      actions: [
+        IconButton(
+          tooltip: l10n.edit,
+          onPressed: () async {
+            final changed = await context.push<bool>(
+              AppRoutes.editTransaction,
+              extra: transaction,
+            );
+            if (changed == true && context.mounted) context.pop(true);
+          },
+          icon: const Icon(Icons.edit_outlined),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+        IconButton(
+          tooltip: l10n.delete,
+          onPressed: () async {
+            final deleted = await _confirmDelete(context, ref, transaction.id);
+            if (deleted && context.mounted) context.pop(true);
+          },
+          icon: const Icon(Icons.delete_outline_rounded),
+        ),
+      ],
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
+        children: [
+          CurrencyWallet(
+            notes: [
+              CurrencyNote(
+                currencyCode: transaction.currencyCode,
+                amount: transaction.amount,
+                caption: _transactionTypeLabel(l10n, transaction.type),
+              ),
+            ],
+          ),
+          SizedBox(height: 16.h),
+          AppPanel(
+            padding: EdgeInsets.symmetric(vertical: 8.h),
+            children: [
+              _DetailTile(
+                label: l10n.title,
+                value: transaction.title,
+                icon: Icons.edit_note_rounded,
+              ),
+              _DetailTile(
+                label: l10n.category,
+                value: category?.name ?? l10n.noCategory,
+                icon: Icons.category_outlined,
+              ),
+              _DetailTile(
+                label: l10n.date,
+                value: Formatters.date(transaction.dateTime),
+                icon: Icons.calendar_today_rounded,
+              ),
+              if (transaction.note case final note?)
+                _DetailTile(
+                  label: l10n.note,
+                  value: note,
+                  icon: Icons.notes_rounded,
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -209,393 +342,16 @@ class _DetailTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: CircleAvatar(child: Icon(icon)),
-      title: Text(label),
-      subtitle: Text(value),
-    );
-  }
-}
-
-class _CategoryDropdown extends StatelessWidget {
-  const _CategoryDropdown({
-    required this.label,
-    required this.categories,
-    required this.value,
-    required this.noneLabel,
-    required this.onChanged,
-  });
-
-  final String label;
-  final List<CategoryEntity> categories;
-  final String? value;
-  final String noneLabel;
-  final ValueChanged<String?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppSelectionField<String?>(
-      label: label,
-      title: label,
-      selectedValue: value,
-      prefixIcon: const Icon(Icons.category_rounded),
-      options: [
-        AppSelectionOption<String?>(value: null, label: noneLabel),
-        ...categories.map(
-          (category) => AppSelectionOption<String?>(
-            value: category.id,
-            label: category.name,
-          ),
-        ),
-      ],
-      onSelected: onChanged,
-    );
-  }
-}
-
-class _DatePickerField extends StatelessWidget {
-  const _DatePickerField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final DateTime value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16.r),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: const Icon(Icons.calendar_today_rounded),
-        ),
-        child: Text(Formatters.date(value)),
-      ),
-    );
-  }
-}
-
-class _TransactionListTile extends StatelessWidget {
-  const _TransactionListTile({
-    required this.title,
-    required this.type,
-    required this.amount,
-    required this.dateLabel,
-    this.onDelete,
-    this.onTap,
-  });
-
-  final String title;
-  final TransactionType type;
-  final String amount;
-  final String dateLabel;
-  final VoidCallback? onTap;
-  final VoidCallback? onDelete;
-
-  @override
-  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isIncome = type == TransactionType.income;
-    final accent = isIncome ? const Color(0xFF1B9E77) : const Color(0xFFE35D4F);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 10.h),
-      child: Material(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(18.r),
-        child: ListTile(
-          onTap: onTap,
-          leading: CircleAvatar(
-            backgroundColor: accent.withValues(alpha: 0.12),
-            child: Icon(
-              isIncome ? Icons.south_west_rounded : Icons.north_east_rounded,
-              color: accent,
-            ),
-          ),
-          title: Text(title),
-          subtitle: Text('$dateLabel • ${type.name}'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                amount,
-                maxLines: 1,
-                overflow: TextOverflow.visible,
-                style: theme.textTheme.labelLarge?.copyWith(color: accent),
-              ),
-              if (onDelete != null) ...[
-                SizedBox(width: 6.w),
-                IconButton(
-                  tooltip: context.localization.delete,
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ],
-            ],
-          ),
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(
+        label,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
-    );
-  }
-}
-
-class EditTransactionScreen extends ConsumerStatefulWidget {
-  const EditTransactionScreen({required this.transaction, super.key});
-  final TransactionEntity transaction;
-
-  @override
-  ConsumerState<EditTransactionScreen> createState() =>
-      _EditTransactionScreenState();
-}
-
-class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
-  late final TextEditingController _title;
-  late final TextEditingController _amount;
-  late final TextEditingController _note;
-  late TransactionType _type;
-  late String? _categoryId;
-  late DateTime _selectedDate;
-
-  @override
-  void initState() {
-    super.initState();
-    _title = TextEditingController(text: widget.transaction.title);
-    _amount = TextEditingController(
-      text: widget.transaction.amount.toStringAsFixed(2),
-    );
-    _note = TextEditingController(text: widget.transaction.note ?? '');
-    _type = widget.transaction.type;
-    _categoryId = widget.transaction.categoryId.isEmpty
-        ? null
-        : widget.transaction.categoryId;
-    _selectedDate = widget.transaction.dateTime;
-  }
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _amount.dispose();
-    _note.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.localization;
-    final currentCurrencyCode = ref.watch(currentCurrencyCodeProvider);
-    final categories = ref
-        .watch(categoryViewModelProvider)
-        .maybeWhen(data: (items) => items, orElse: () => <CategoryEntity>[]);
-    final matchingCategories = categoriesForType(categories, _type);
-    _categoryId = validatedCategoryId(_categoryId, matchingCategories);
-
-    return AppScaffold(
-      title: l10n.editTransaction,
-      actions: [
-        IconButton(
-          tooltip: l10n.delete,
-          onPressed: () => _deleteTransaction(
-            context,
-            ref,
-            widget.transaction.id,
-            popCount: 1,
-          ),
-          icon: const Icon(Icons.delete_outline_rounded),
-        ),
-      ],
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
-        children: [
-          _FormPanel(
-            children: [
-              Text(
-                l10n.updateDetails,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              SizedBox(height: 16.h),
-              TextField(
-                controller: _title,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: l10n.title,
-                  prefixIcon: Icon(Icons.edit_note_rounded),
-                ),
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: _amount,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText:
-                      '${l10n.amount} (${AppCurrency.fromCode(currentCurrencyCode).symbol})',
-                  prefixIcon: Icon(Icons.payments_rounded),
-                ),
-              ),
-              SizedBox(height: 12.h),
-              AppSelectionField<TransactionType>(
-                label: l10n.type,
-                title: l10n.type,
-                selectedValue: _type,
-                prefixIcon: const Icon(Icons.swap_vert_rounded),
-                options: TransactionType.values
-                    .map(
-                      (value) => AppSelectionOption(
-                        value: value,
-                        label: _transactionTypeLabel(l10n, value),
-                      ),
-                    )
-                    .toList(),
-                onSelected: (value) => setState(() {
-                  _type = value;
-                  _categoryId = null;
-                }),
-              ),
-              SizedBox(height: 12.h),
-              _CategoryDropdown(
-                label: l10n.categoryOptional,
-                categories: matchingCategories,
-                value: _categoryId,
-                noneLabel: l10n.noCategory,
-                onChanged: (value) => setState(() => _categoryId = value),
-              ),
-              SizedBox(height: 12.h),
-              _DatePickerField(
-                label: l10n.date,
-                value: _selectedDate,
-                onTap: () async {
-                  final picked = await _pickTransactionDate(
-                    context,
-                    _selectedDate,
-                  );
-                  if (picked != null) {
-                    setState(() => _selectedDate = picked);
-                  }
-                },
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: _note,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: l10n.note,
-                  prefixIcon: Icon(Icons.notes_rounded),
-                ),
-              ),
-              SizedBox(height: 18.h),
-              FilledButton.icon(
-                onPressed: () async {
-                  final updated = widget.transaction.copyWith(
-                    title: _title.text.trim(),
-                    amount:
-                        double.tryParse(_amount.text.trim()) ??
-                        widget.transaction.amount,
-                    type: _type,
-                    categoryId: _categoryId ?? '',
-                    dateTime: _selectedDate,
-                    note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-                    currencyCode: currentCurrencyCode,
-                    updatedAt: DateTime.now(),
-                  );
-                  await ref
-                      .read(transactionListViewModelProvider.notifier)
-                      .updateTransaction(updated);
-                  if (!context.mounted) return;
-                  await _showBudgetAlertIfNeeded(
-                    context,
-                    ref,
-                    _type,
-                    _categoryId,
-                  );
-                  if (!context.mounted) return;
-                  context.pop(true);
-                },
-                icon: const Icon(Icons.check_rounded),
-                label: Text(l10n.saveChanges),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class TransactionDetailScreen extends ConsumerWidget {
-  const TransactionDetailScreen({required this.transaction, super.key});
-  final TransactionEntity transaction;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
-    return AppScaffold(
-      title: context.localization.transactionDetail,
-      actions: [
-        IconButton(
-          tooltip: context.localization.edit,
-          onPressed: () async {
-            final changed = await context.push<bool>(
-              AppRoutes.editTransaction,
-              extra: transaction,
-            );
-            if (changed == true) {
-              ref.invalidate(transactionListViewModelProvider);
-              if (!context.mounted) return;
-              context.pop(true);
-            }
-          },
-          icon: const Icon(Icons.edit_rounded),
-        ),
-        IconButton(
-          tooltip: context.localization.delete,
-          onPressed: () =>
-              _deleteTransaction(context, ref, transaction.id, popCount: 1),
-          icon: const Icon(Icons.delete_outline_rounded),
-        ),
-      ],
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
-        children: [
-          _FormPanel(
-            children: [
-              _DetailTile(
-                label: context.localization.title,
-                value: transaction.title,
-                icon: Icons.title_rounded,
-              ),
-              _DetailTile(
-                label: context.localization.amount,
-                value: Formatters.currency(
-                  transaction.amount,
-                  currencyCode: currencyCode,
-                ),
-                icon: Icons.payments_rounded,
-              ),
-              _DetailTile(
-                label: context.localization.type,
-                value: _transactionTypeLabel(
-                  context.localization,
-                  transaction.type,
-                ),
-                icon: Icons.swap_vert_rounded,
-              ),
-              _DetailTile(
-                label: context.localization.date,
-                value: Formatters.date(transaction.dateTime),
-                icon: Icons.calendar_today_rounded,
-              ),
-              _DetailTile(
-                label: context.localization.note,
-                value: transaction.note ?? '-',
-                icon: Icons.notes_rounded,
-              ),
-            ],
-          ),
-        ],
-      ),
+      subtitle: Text(value, style: theme.textTheme.bodyLarge),
     );
   }
 }
@@ -610,229 +366,291 @@ class TransactionHistoryScreen extends ConsumerStatefulWidget {
 
 class _TransactionHistoryScreenState
     extends ConsumerState<TransactionHistoryScreen> {
-  String query = '';
-  bool onlyExpense = false;
-  DateTime? selectedDate;
+  String _query = '';
+  bool _onlyExpense = false;
+  DateTime? _selectedDate;
+  String? _currencyCode;
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(transactionListViewModelProvider);
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
+    final l10n = context.localization;
+    final usedCurrencies = ref.watch(usedCurrenciesProvider);
     return AppScaffold(
-      title: context.localization.transactionHistory,
-      child: state.when(
-        data: (items) {
-          final filtered = filterAndSortTransactions(
-            items,
-            query: query,
-            onlyExpense: onlyExpense,
-            selectedDate: selectedDate,
-          );
-          return Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 14.h),
-                child: Column(
-                  children: [
-                    TextField(
-                      decoration: InputDecoration(
-                        hintText: AppLocalizations.of(
-                          context,
-                        )!.searchTransaction,
-                        prefixIcon: Icon(Icons.search_rounded),
-                      ),
-                      onChanged: (v) => setState(() => query = v),
-                    ),
-                    SizedBox(height: 10.h),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _HistoryDateFilterField(
-                            label: context.localization.date,
-                            value: selectedDate,
-                            onTap: () async {
-                              final picked = await _pickTransactionDate(
-                                context,
-                                selectedDate ?? DateTime.now(),
-                              );
-                              if (picked != null) {
-                                setState(() => selectedDate = picked);
-                              }
-                            },
-                            onClear: selectedDate == null
-                                ? null
-                                : () => setState(() => selectedDate = null),
-                          ),
-                        ),
-                        SizedBox(width: 10.w),
-                        FilterChip(
-                          avatar: Icon(Icons.filter_alt_rounded, size: 18.sp),
-                          label: Text(context.localization.expenseOnly),
-                          selected: onlyExpense,
-                          onSelected: (v) => setState(() => onlyExpense = v),
-                        ),
-                      ],
-                    ),
-                  ],
+      title: l10n.transactionHistory,
+      floatingActionButton: const AddTransactionButton(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 8.h),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: l10n.searchTransaction,
+                prefixIcon: const Icon(Icons.search_rounded),
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+          if (usedCurrencies.length > 1)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              child: CurrencyChips(
+                currencies: usedCurrencies,
+                selectedCode: _currencyCode,
+                allLabel: l10n.allCurrencies,
+                onSelected: (code) => setState(() => _currencyCode = code),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            child: Wrap(
+              spacing: 8.w,
+              children: [
+                InputChip(
+                  avatar: const Icon(Icons.calendar_today_rounded),
+                  label: Text(
+                    _selectedDate == null
+                        ? l10n.allDates
+                        : Formatters.date(_selectedDate!),
+                  ),
+                  onPressed: () async {
+                    final picked = await _pickDate(
+                      context,
+                      _selectedDate ?? DateTime.now(),
+                    );
+                    if (picked != null) setState(() => _selectedDate = picked);
+                  },
+                  onDeleted: _selectedDate == null
+                      ? null
+                      : () => setState(() => _selectedDate = null),
+                ),
+                FilterChip(
+                  label: Text(l10n.expenseOnly),
+                  selected: _onlyExpense,
+                  onSelected: (value) => setState(() => _onlyExpense = value),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ref
+                .watch(transactionListViewModelProvider)
+                .when(
+                  data: _buildList,
+                  error: (_, _) => AppErrorView(
+                    onRetry: () =>
+                        ref.invalidate(transactionListViewModelProvider),
+                  ),
+                  loading: () => const AppLoadingView(),
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList(List<TransactionEntity> items) {
+    final l10n = context.localization;
+    final categories = ref.watch(categoryListProvider);
+    final filtered = filterAndSortTransactions(
+      items,
+      query: _query,
+      onlyExpense: _onlyExpense,
+      selectedDate: _selectedDate,
+      currencyCode: _currencyCode,
+    );
+    if (filtered.isEmpty) {
+      return SingleChildScrollView(
+        child: AppEmptyView(
+          icon: Icons.receipt_long_outlined,
+          message: items.isEmpty
+              ? l10n.addFirstTransaction
+              : l10n.noTransactionsFound,
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: EdgeInsets.only(bottom: 96.h),
+      itemCount: filtered.length,
+      itemBuilder: (context, index) {
+        final transaction = filtered[index];
+        final startsDay =
+            index == 0 ||
+            !isSameCalendarDay(
+              filtered[index - 1].dateTime,
+              transaction.dateTime,
+            );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (startsDay) _DayHeader(date: transaction.dateTime),
+            Dismissible(
+              key: ValueKey(transaction.id),
+              direction: DismissDirection.endToStart,
+              background: const _DeleteBackground(),
+              confirmDismiss: (_) async {
+                await _confirmDelete(context, ref, transaction.id);
+                return false;
+              },
+              child: TransactionTile(
+                transaction: transaction,
+                category: findCategoryById(categories, transaction.categoryId),
+                showDate: false,
+                onTap: () => context.push(
+                  AppRoutes.transactionDetail,
+                  extra: transaction,
                 ),
               ),
-              Expanded(
-                child: filtered.isEmpty
-                    ? Center(
-                        child: Text(
-                          selectedDate == null
-                              ? 'No transactions found'
-                              : 'No transactions on ${Formatters.date(selectedDate!)}',
-                          style: Theme.of(context).textTheme.bodyLarge,
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    : ListView.builder(
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final txn = filtered[index];
-                          return _TransactionListTile(
-                            title: txn.title,
-                            type: txn.type,
-                            amount: Formatters.currency(
-                              txn.amount,
-                              currencyCode: currencyCode,
-                            ),
-                            dateLabel: Formatters.date(txn.dateTime),
-                            onTap: () async {
-                              final changed = await context.push<bool>(
-                                AppRoutes.editTransaction,
-                                extra: txn,
-                              );
-                              if (changed == true) {
-                                ref.invalidate(
-                                  transactionListViewModelProvider,
-                                );
-                              }
-                            },
-                            onDelete: () =>
-                                _deleteTransaction(context, ref, txn.id),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
-        error: (e, _) => Center(child: Text('Error: $e')),
-        loading: () => const Center(child: CircularProgressIndicator()),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({required this.date});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.localization;
+    final now = DateTime.now();
+    final label = isSameCalendarDay(date, now)
+        ? l10n.today
+        : isSameCalendarDay(date, DateTime(now.year, now.month, now.day - 1))
+        ? l10n.yesterday
+        : Formatters.date(date);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 4.h),
+      child: Text(
+        label,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }
 }
 
-class _HistoryDateFilterField extends StatelessWidget {
-  const _HistoryDateFilterField({
+class _DeleteBackground extends StatelessWidget {
+  const _DeleteBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: colorScheme.errorContainer,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: EdgeInsets.only(right: 24.w),
+          child: Icon(
+            Icons.delete_outline_rounded,
+            color: colorScheme.onErrorContainer,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DateField extends StatelessWidget {
+  const _DateField({
     required this.label,
     required this.value,
-    required this.onTap,
-    this.onClear,
+    required this.onChanged,
   });
 
   final String label;
-  final DateTime? value;
-  final VoidCallback onTap;
-  final VoidCallback? onClear;
+  final DateTime value;
+  final ValueChanged<DateTime> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: () async {
+        final picked = await _pickDate(context, value);
+        if (picked != null) onChanged(picked);
+      },
       borderRadius: BorderRadius.circular(16.r),
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: const Icon(Icons.calendar_today_rounded),
-          suffixIcon: onClear == null
-              ? const Icon(Icons.expand_more_rounded)
-              : IconButton(
-                  tooltip: context.localization.cancel,
-                  onPressed: onClear,
-                  icon: const Icon(Icons.close_rounded),
-                ),
         ),
-        child: Text(value == null ? 'All dates' : Formatters.date(value!)),
+        child: Text(Formatters.date(value)),
       ),
     );
   }
 }
 
-Future<void> _deleteTransaction(
+Future<bool> _confirmDelete(
   BuildContext context,
   WidgetRef ref,
-  String id, {
-  int popCount = 0,
-}) async {
+  String id,
+) async {
+  final l10n = context.localization;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(context.localization.deleteTransactionQuestion),
-      content: Text(context.localization.deleteTransactionMessage),
+      title: Text(l10n.deleteTransactionQuestion),
+      content: Text(l10n.deleteTransactionMessage),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(context.localization.cancel),
+          child: Text(l10n.cancel),
         ),
-        FilledButton.icon(
+        FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          icon: const Icon(Icons.delete_outline_rounded),
-          label: Text(context.localization.delete),
+          child: Text(l10n.delete),
         ),
       ],
     ),
   );
 
-  if (confirmed != true || !context.mounted) return;
-
+  if (confirmed != true || !context.mounted) return false;
   await ref
       .read(transactionListViewModelProvider.notifier)
       .deleteTransaction(id);
-  if (!context.mounted) return;
-
-  for (var i = 0; i < popCount; i++) {
-    context.pop(true);
-  }
+  return true;
 }
 
 Future<void> _showBudgetAlertIfNeeded(
   BuildContext context,
   WidgetRef ref,
-  TransactionType transactionType,
-  String? categoryId,
+  TransactionEntity transaction,
 ) async {
-  if (transactionType != TransactionType.expense) return;
+  if (transaction.type != TransactionType.expense) return;
 
-  final budgets = await ref.refresh(budgetViewModelProvider.future);
-  final alertBudget = budgetNeedingAlert(budgets, categoryId);
+  final budgets = await ref.read(budgetViewModelProvider.future);
+  final alertBudget = budgetNeedingAlert(budgets, transaction);
   if (alertBudget == null || !context.mounted) return;
 
   await _playBudgetAlertFeedback();
   if (!context.mounted) return;
 
-  final usagePercent = (alertBudget.usagePercent * 100).clamp(0, 999).round();
-  final isOverBudget = alertBudget.usagePercent >= 1;
   final l10n = context.localization;
-  final currencyCode = ref.read(currentCurrencyCodeProvider);
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(isOverBudget ? l10n.budgetExceeded : l10n.budgetAlert),
+      title: Text(
+        alertBudget.isOverLimit ? l10n.budgetExceeded : l10n.budgetAlert,
+      ),
       content: Text(
         l10n.budgetAlertMessage(
           alertBudget.title,
-          usagePercent,
+          (alertBudget.usagePercent * 100).clamp(0, 999).round(),
           Formatters.currency(
             alertBudget.spentAmount,
-            currencyCode: currencyCode,
+            currencyCode: alertBudget.currencyCode,
           ),
           Formatters.currency(
             alertBudget.amountLimit,
-            currencyCode: currencyCode,
+            currencyCode: alertBudget.currencyCode,
           ),
         ),
       ),
@@ -877,15 +695,11 @@ String _transactionTypeLabel(AppLocalizations l10n, TransactionType type) {
   return type == TransactionType.income ? l10n.income : l10n.expense;
 }
 
-Future<DateTime?> _pickTransactionDate(
-  BuildContext context,
-  DateTime initialDate,
-) {
-  final now = DateTime.now();
+Future<DateTime?> _pickDate(BuildContext context, DateTime initialDate) {
   return showDatePicker(
     context: context,
     initialDate: initialDate,
     firstDate: DateTime(2000),
-    lastDate: DateTime(now.year + 1, 12, 31),
+    lastDate: DateTime(DateTime.now().year + 1, 12, 31),
   );
 }

@@ -1,5 +1,7 @@
 import 'package:budget_app/domain/entities/enums.dart';
 
+const _unsetNote = Object();
+
 class TransactionEntity {
   const TransactionEntity({
     required this.id,
@@ -42,7 +44,7 @@ class TransactionEntity {
     TransactionType? type,
     String? categoryId,
     String? walletAccountId,
-    String? note,
+    Object? note = _unsetNote,
     DateTime? dateTime,
     List<String>? tags,
     String? receiptImagePath,
@@ -59,7 +61,7 @@ class TransactionEntity {
       type: type ?? this.type,
       categoryId: categoryId ?? this.categoryId,
       walletAccountId: walletAccountId ?? this.walletAccountId,
-      note: note ?? this.note,
+      note: note == _unsetNote ? this.note : note as String?,
       dateTime: dateTime ?? this.dateTime,
       tags: tags ?? this.tags,
       receiptImagePath: receiptImagePath ?? this.receiptImagePath,

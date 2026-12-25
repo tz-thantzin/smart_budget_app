@@ -1,7 +1,10 @@
 import 'package:budget_app/di/app_providers.dart';
 import 'package:budget_app/domain/entities/category_entity.dart';
+import 'package:budget_app/domain/entities/dashboard_summary_entity.dart';
 import 'package:budget_app/domain/entities/enums.dart';
 import 'package:budget_app/domain/entities/transaction_entity.dart';
+import 'package:budget_app/presentation/viewmodels/settings_viewmodel.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ReportChartBucket {
@@ -20,12 +23,36 @@ class ReportCategorySpend {
   const ReportCategorySpend({
     required this.category,
     required this.amount,
-    required this.relativeRatio,
+    required this.share,
   });
 
   final CategoryEntity? category;
   final double amount;
-  final double relativeRatio;
+  final double share;
+}
+
+class ReportFilter {
+  const ReportFilter({
+    required this.periodType,
+    required this.referenceDate,
+    this.currencyCode,
+  });
+
+  final ReportPeriodType periodType;
+  final DateTime referenceDate;
+  final String? currencyCode;
+
+  ReportFilter copyWith({
+    ReportPeriodType? periodType,
+    DateTime? referenceDate,
+    String? currencyCode,
+  }) {
+    return ReportFilter(
+      periodType: periodType ?? this.periodType,
+      referenceDate: referenceDate ?? this.referenceDate,
+      currencyCode: currencyCode ?? this.currencyCode,
+    );
+  }
 }
 
 class ReportSummaryState {
@@ -35,14 +62,12 @@ class ReportSummaryState {
     required this.periodStart,
     required this.periodEnd,
     required this.canGoForward,
-    required this.totalExpense,
-    required this.totalIncome,
-    required this.net,
+    required this.currencyTotals,
+    required this.selectedTotal,
     required this.chartBuckets,
     required this.topCategories,
-    required this.sortedTransactions,
+    required this.transactions,
     required this.categoryById,
-    required this.allTransactions,
   });
 
   final ReportPeriodType periodType;
@@ -50,14 +75,52 @@ class ReportSummaryState {
   final DateTime periodStart;
   final DateTime periodEnd;
   final bool canGoForward;
-  final double totalExpense;
-  final double totalIncome;
-  final double net;
+  final List<CurrencyTotal> currencyTotals;
+  final CurrencyTotal selectedTotal;
   final List<ReportChartBucket> chartBuckets;
   final List<ReportCategorySpend> topCategories;
-  final List<TransactionEntity> sortedTransactions;
+  final List<TransactionEntity> transactions;
   final Map<String, CategoryEntity> categoryById;
-  final List<TransactionEntity> allTransactions;
+
+  String get currencyCode => selectedTotal.currencyCode;
+}
+
+final reportFilterProvider =
+    NotifierProvider<ReportFilterNotifier, ReportFilter>(
+      ReportFilterNotifier.new,
+    );
+
+class ReportFilterNotifier extends Notifier<ReportFilter> {
+  @override
+  ReportFilter build() => ReportFilter(
+    periodType: ReportPeriodType.month,
+    referenceDate: _dateOnly(DateTime.now()),
+  );
+
+  void changePeriod(ReportPeriodType type) {
+    state = state.copyWith(
+      periodType: type,
+      referenceDate: _dateOnly(DateTime.now()),
+    );
+  }
+
+  void shiftPeriod(int direction) {
+    state = state.copyWith(
+      referenceDate: _shiftDate(
+        state.periodType,
+        state.referenceDate,
+        direction,
+      ),
+    );
+  }
+
+  void setReferenceDate(DateTime date) {
+    state = state.copyWith(referenceDate: _dateOnly(date));
+  }
+
+  void changeCurrency(String currencyCode) {
+    state = state.copyWith(currencyCode: currencyCode);
+  }
 }
 
 final reportsViewModelProvider =
@@ -66,97 +129,107 @@ final reportsViewModelProvider =
     );
 
 class ReportsViewModel extends AsyncNotifier<ReportSummaryState> {
-  ReportPeriodType _periodType = ReportPeriodType.month;
-  DateTime _referenceDate = _dateOnly(DateTime.now());
-
   @override
-  Future<ReportSummaryState> build() => _reload();
-
-  Future<void> changePeriod(ReportPeriodType type) async {
-    _periodType = type;
-    _referenceDate = _dateOnly(DateTime.now());
-    state = AsyncData(await _reload());
-  }
-
-  Future<void> shiftPeriod(int direction) async {
-    _referenceDate = _shiftDate(_periodType, _referenceDate, direction);
-    state = AsyncData(await _reload());
-  }
-
-  Future<void> setReferenceDate(DateTime date) async {
-    _referenceDate = _dateOnly(date);
-    state = AsyncData(await _reload());
-  }
-
-  Future<ReportSummaryState> _reload() async {
+  Future<ReportSummaryState> build() async {
+    final filter = ref.watch(reportFilterProvider);
+    final defaultCurrencyCode = ref.watch(currentCurrencyCodeProvider);
     final transactions = await ref.read(getTransactionsUseCaseProvider).call();
     final categories = await ref.read(getCategoriesUseCaseProvider).call();
-    return _compute(transactions, categories);
+    return _compute(filter, defaultCurrencyCode, transactions, categories);
   }
 
   ReportSummaryState _compute(
+    ReportFilter filter,
+    String defaultCurrencyCode,
     List<TransactionEntity> allTransactions,
     List<CategoryEntity> categories,
   ) {
-    final start = _periodStart(_periodType, _referenceDate);
-    final end = _periodEnd(_periodType, _referenceDate);
-    final periodTxns = _filterToRange(allTransactions, start, end);
-    final totalExpense = _sumByType(periodTxns, TransactionType.expense);
-    final totalIncome = _sumByType(periodTxns, TransactionType.income);
+    final start = _periodStart(filter.periodType, filter.referenceDate);
+    final end = _periodEnd(filter.periodType, filter.referenceDate);
+    final inPeriod = _filterToRange(allTransactions, start, end);
+
+    final currencyTotals = _periodTotals(
+      allTransactions,
+      inPeriod,
+      defaultCurrencyCode,
+    );
+    final selectedTotal =
+        currencyTotals.firstWhereOrNull(
+          (t) => t.currencyCode == filter.currencyCode,
+        ) ??
+        currencyTotals.first;
+    final transactions =
+        inPeriod
+            .where((t) => t.currencyCode == selectedTotal.currencyCode)
+            .toList()
+          ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
     final categoryById = {for (final c in categories) c.id: c};
 
     return ReportSummaryState(
-      periodType: _periodType,
-      referenceDate: _referenceDate,
+      periodType: filter.periodType,
+      referenceDate: filter.referenceDate,
       periodStart: start,
       periodEnd: end,
-      canGoForward: !end.isBefore(_dateOnly(DateTime.now())),
-      totalExpense: totalExpense,
-      totalIncome: totalIncome,
-      net: totalIncome - totalExpense,
-      chartBuckets: _buildChartBuckets(_periodType, start, end, periodTxns),
-      topCategories: _buildTopCategories(periodTxns, categoryById),
-      sortedTransactions: [...periodTxns]
-        ..sort((a, b) => b.dateTime.compareTo(a.dateTime)),
+      canGoForward: end.isBefore(_dateOnly(DateTime.now())),
+      currencyTotals: currencyTotals,
+      selectedTotal: selectedTotal,
+      chartBuckets: _buildChartBuckets(filter.periodType, start, transactions),
+      topCategories: _buildTopCategories(
+        transactions,
+        categoryById,
+        selectedTotal.expense,
+      ),
+      transactions: transactions,
       categoryById: categoryById,
-      allTransactions: allTransactions,
     );
   }
 }
 
+List<CurrencyTotal> _periodTotals(
+  List<TransactionEntity> allTransactions,
+  List<TransactionEntity> inPeriod,
+  String defaultCurrencyCode,
+) {
+  final totals = {
+    for (final total in CurrencyTotal.fromTransactions(inPeriod))
+      total.currencyCode: total,
+  };
+  final usedCodes = CurrencyTotal.fromTransactions(allTransactions)
+      .map((t) => t.currencyCode)
+      .toList();
+  return [
+    for (final code in usedCodes.isEmpty ? [defaultCurrencyCode] : usedCodes)
+      totals[code] ?? CurrencyTotal(currencyCode: code),
+  ];
+}
+
 DateTime _periodStart(ReportPeriodType type, DateTime reference) {
-  final ref = _dateOnly(reference);
   return switch (type) {
-    ReportPeriodType.day => ref,
-    ReportPeriodType.week => ref.subtract(Duration(days: ref.weekday - 1)),
-    ReportPeriodType.month => DateTime(ref.year, ref.month),
-    ReportPeriodType.year => DateTime(ref.year),
+    ReportPeriodType.day => _dateOnly(reference),
+    ReportPeriodType.week => _addDays(reference, 1 - reference.weekday),
+    ReportPeriodType.month => DateTime(reference.year, reference.month),
+    ReportPeriodType.year => DateTime(reference.year),
   };
 }
 
 DateTime _periodEnd(ReportPeriodType type, DateTime reference) {
-  final ref = _dateOnly(reference);
   return switch (type) {
-    ReportPeriodType.day => ref,
-    ReportPeriodType.week =>
-      ref.subtract(Duration(days: ref.weekday - 1)).add(
-        const Duration(days: 6),
-      ),
-    ReportPeriodType.month => DateTime(ref.year, ref.month + 1, 0),
-    ReportPeriodType.year => DateTime(ref.year, 12, 31),
+    ReportPeriodType.day => _dateOnly(reference),
+    ReportPeriodType.week => _addDays(reference, 7 - reference.weekday),
+    ReportPeriodType.month => DateTime(reference.year, reference.month + 1, 0),
+    ReportPeriodType.year => DateTime(reference.year, 12, 31),
   };
 }
 
 DateTime _shiftDate(ReportPeriodType type, DateTime reference, int direction) {
-  final ref = _dateOnly(reference);
   return switch (type) {
-    ReportPeriodType.day => ref.add(Duration(days: direction)),
-    ReportPeriodType.week =>
-      ref.add(Duration(days: 7 * direction)),
-    ReportPeriodType.month =>
-      DateTime(ref.year, ref.month + direction, ref.day),
-    ReportPeriodType.year =>
-      DateTime(ref.year + direction, ref.month, ref.day),
+    ReportPeriodType.day => _addDays(reference, direction),
+    ReportPeriodType.week => _addDays(reference, 7 * direction),
+    ReportPeriodType.month => DateTime(
+      reference.year,
+      reference.month + direction,
+    ),
+    ReportPeriodType.year => DateTime(reference.year + direction),
   };
 }
 
@@ -165,115 +238,81 @@ List<TransactionEntity> _filterToRange(
   DateTime start,
   DateTime end,
 ) {
-  final startDate = _dateOnly(start);
-  final endExclusive = _dateOnly(end).add(const Duration(days: 1));
-  return transactions.where((t) {
-    return !t.dateTime.isBefore(startDate) &&
-        t.dateTime.isBefore(endExclusive);
-  }).toList();
-}
-
-double _sumByType(List<TransactionEntity> transactions, TransactionType type) {
+  final endExclusive = _addDays(end, 1);
   return transactions
-      .where((t) => t.type == type)
-      .fold<double>(0, (sum, t) => sum + t.amount);
+      .where(
+        (t) => !t.dateTime.isBefore(start) && t.dateTime.isBefore(endExclusive),
+      )
+      .toList();
 }
 
 List<ReportChartBucket> _buildChartBuckets(
   ReportPeriodType type,
   DateTime start,
-  DateTime end,
-  List<TransactionEntity> periodTxns,
+  List<TransactionEntity> transactions,
 ) {
-  return switch (type) {
-    ReportPeriodType.day => const [],
-    ReportPeriodType.week || ReportPeriodType.month => () {
-      final buckets = <ReportChartBucket>[];
-      var day = _dateOnly(start);
-      final endDate = _dateOnly(end);
-      while (!day.isAfter(endDate)) {
-        final current = day;
-        buckets.add(
-          ReportChartBucket(
-            date: current,
-            expense: _sumOnDayByType(periodTxns, current, TransactionType.expense),
-            income: _sumOnDayByType(periodTxns, current, TransactionType.income),
-          ),
-        );
-        day = day.add(const Duration(days: 1));
-      }
-      return buckets;
-    }(),
+  final bucketStarts = switch (type) {
+    ReportPeriodType.day => const <DateTime>[],
+    ReportPeriodType.week => [for (var i = 0; i < 7; i++) _addDays(start, i)],
+    ReportPeriodType.month => [
+      for (var i = 0; i < DateTime(start.year, start.month + 1, 0).day; i++)
+        _addDays(start, i),
+    ],
     ReportPeriodType.year => [
-      for (var month = 1; month <= 12; month++)
-        ReportChartBucket(
-          date: DateTime(start.year, month),
-          expense: _sumInMonthByType(
-            periodTxns,
-            DateTime(start.year, month),
-            TransactionType.expense,
-          ),
-          income: _sumInMonthByType(
-            periodTxns,
-            DateTime(start.year, month),
-            TransactionType.income,
-          ),
-        ),
+      for (var month = 1; month <= 12; month++) DateTime(start.year, month),
     ],
   };
-}
-
-List<ReportCategorySpend> _buildTopCategories(
-  List<TransactionEntity> periodTxns,
-  Map<String, CategoryEntity> categoryById,
-) {
-  final totals = <String, double>{};
-  for (final txn in periodTxns.where((t) => t.type == TransactionType.expense)) {
-    totals[txn.categoryId] = (totals[txn.categoryId] ?? 0) + txn.amount;
-  }
-  final ranked = totals.entries.toList()
-    ..sort((a, b) => b.value.compareTo(a.value));
-  final top = ranked.take(5).toList();
-  if (top.isEmpty) return const [];
-  final topAmount = top.first.value;
+  final byBucket = groupBy(
+    transactions,
+    (t) => type == ReportPeriodType.year
+        ? DateTime(t.dateTime.year, t.dateTime.month)
+        : _dateOnly(t.dateTime),
+  );
   return [
-    for (final entry in top)
-      ReportCategorySpend(
-        category: categoryById[entry.key],
-        amount: entry.value,
-        relativeRatio: topAmount == 0 ? 0 : entry.value / topAmount,
+    for (final bucketStart in bucketStarts)
+      ReportChartBucket(
+        date: bucketStart,
+        expense: _sumByType(byBucket[bucketStart], TransactionType.expense),
+        income: _sumByType(byBucket[bucketStart], TransactionType.income),
       ),
   ];
 }
 
-double _sumOnDayByType(
+List<ReportCategorySpend> _buildTopCategories(
   List<TransactionEntity> transactions,
-  DateTime day,
-  TransactionType type,
+  Map<String, CategoryEntity> categoryById,
+  double totalExpense,
 ) {
-  return transactions
-      .where((t) => t.type == type && _isSameDay(t.dateTime, day))
-      .fold<double>(0, (sum, t) => sum + t.amount);
-}
+  if (totalExpense == 0) return const [];
 
-double _sumInMonthByType(
-  List<TransactionEntity> transactions,
-  DateTime monthStart,
-  TransactionType type,
-) {
-  final endExclusive = DateTime(monthStart.year, monthStart.month + 1);
-  return transactions
-      .where(
-        (t) =>
-            t.type == type &&
-            !t.dateTime.isBefore(monthStart) &&
-            t.dateTime.isBefore(endExclusive),
+  final spentByCategory = <String, double>{};
+  for (final t in transactions) {
+    if (t.type != TransactionType.expense) continue;
+    spentByCategory[t.categoryId] =
+        (spentByCategory[t.categoryId] ?? 0) + t.amount;
+  }
+
+  final ranked = spentByCategory.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return ranked
+      .take(5)
+      .map(
+        (entry) => ReportCategorySpend(
+          category: categoryById[entry.key],
+          amount: entry.value,
+          share: entry.value / totalExpense,
+        ),
       )
-      .fold<double>(0, (sum, t) => sum + t.amount);
+      .toList();
 }
 
-bool _isSameDay(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;
+double _sumByType(List<TransactionEntity>? transactions, TransactionType type) {
+  return (transactions ?? const <TransactionEntity>[])
+      .where((t) => t.type == type)
+      .fold(0, (total, t) => total + t.amount);
+}
 
-DateTime _dateOnly(DateTime value) =>
-    DateTime(value.year, value.month, value.day);
+DateTime _addDays(DateTime value, int days) =>
+    DateTime(value.year, value.month, value.day + days);
+
+DateTime _dateOnly(DateTime value) => _addDays(value, 0);

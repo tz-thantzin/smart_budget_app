@@ -4,13 +4,14 @@ Smart Budget is a Flutter personal finance app for tracking income and expenses,
 
 ## Features
 
-- **Dashboard** — total balance, income/expense summary, recent transactions, top spending categories, and quick-action shortcuts.
-- **Transactions** — add, edit, delete, and search/filter income and expense records by title, type, or date.
+- **Multiple currencies** — record each expense, income, or budget in its own currency (for example baht for daily life and kyat for family support). Totals are kept per currency and never mixed or converted.
+- **Home** — this month's spending, income, and balance for each currency, the budgets closest to their limit, and recent transactions.
+- **Transactions** — add, edit, delete, and search/filter income and expense records by title, currency, type, or date.
 - **Budgets** — create period-based budgets (daily / weekly / monthly) with optional category scoping; tracks live spending progress against the limit.
 - **Budget alerts** — vibration and sound feedback when an expense pushes a budget to or beyond its alert threshold.
 - **Categories** — add, edit, and delete custom income/expense categories with icon and color selection.
-- **Reports & Analytics** — monthly, weekly, yearly, and daily views with an income/expense bar chart, top-5 spending categories, and a full transaction list for the period. Export to PDF via the system share sheet.
-- **Settings** — visual theme selector (system / light / dark), language toggle (English / Myanmar), currency picker, and biometric login switch.
+- **Reports & Analytics** — monthly, weekly, yearly, and daily views with an income/expense bar chart, top-5 spending categories with their share, and a full transaction list for the period, per currency. Export to PDF via the system share sheet.
+- **Settings** — visual theme selector (system / light / dark), language toggle (English / Myanmar), default currency, and biometric login switch.
 - **Security** — optional fingerprint/biometric lock on app launch via `local_auth`.
 
 ## Architecture
@@ -34,7 +35,7 @@ All providers are hand-wired in `lib/di/app_providers.dart`. There is no code ge
 
 | Store | What it holds |
 |---|---|
-| `LocalDatabaseDataSource` (sqflite) | transactions, categories, budgets — schema v3 |
+| `LocalDatabaseDataSource` (sqflite) | transactions, categories, budgets — schema v4 |
 | `LocalMemoryDataSource` (in-memory) | wallets, savings goals (re-seeded each launch) |
 
 ### Localization
@@ -82,7 +83,23 @@ lib/
 | `pdf` + `share_plus` | Generate and share PDF transaction reports |
 | `vibration` | Haptic feedback for budget alerts |
 | `flutter_hooks` | `useState`, `useMemoized` in stateful screens |
-| `google_fonts` | Typography |
+| `material_ui` | Material widgets (replaces `flutter/material.dart`) |
+
+## Screenshots
+
+Sample data, captured from the release build.
+
+| Home | Add transaction | History |
+|---|---|---|
+| <img src="assets/screenshots/home.png" width="240" alt="Home"> | <img src="assets/screenshots/add_transaction.png" width="240" alt="Add transaction"> | <img src="assets/screenshots/history.png" width="240" alt="History"> |
+
+| Budgets | Reports | Top categories |
+|---|---|---|
+| <img src="assets/screenshots/budgets.png" width="240" alt="Budgets"> | <img src="assets/screenshots/reports.png" width="240" alt="Reports"> | <img src="assets/screenshots/reports_categories.png" width="240" alt="Top categories"> |
+
+| Home, dark | Reports, dark | Home, Myanmar |
+|---|---|---|
+| <img src="assets/screenshots/home_dark.png" width="240" alt="Home, dark"> | <img src="assets/screenshots/reports_dark.png" width="240" alt="Reports, dark"> | <img src="assets/screenshots/home_burmese.png" width="240" alt="Home, Myanmar"> |
 
 ## Try It
 
@@ -109,7 +126,8 @@ flutter build ipa        # iOS release build
 
 - A default `Food` expense category (id `default_food`) is seeded on fresh install.
 - Currency formatting reads `decimalDigits` from the `AppCurrency` enum — adding a new currency requires an entry there. Some currencies use 0 decimal places (MMK, JPY, KRW).
-- PDF export uses built-in Helvetica fonts (no network required). Currency amounts are formatted with the ISO code prefix (e.g. `THB 1,234.56`) to avoid font glyph issues with special currency symbols.
+- PDF export works offline. Latin text uses the built-in Helvetica fonts; Burmese, Thai, and other scripts are drawn with the device fonts and embedded as images, so that text cannot be selected in the PDF. Amounts use the ISO code prefix (e.g. `THB 1,234.56`).
+- Budgets renew by calendar: daily at midnight, weekly on Monday, monthly on the 1st.
 
 ## Upcoming Features
 

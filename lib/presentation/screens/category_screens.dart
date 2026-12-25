@@ -1,23 +1,24 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:budget_app/core/extensions/build_context_extensions.dart';
-import 'package:budget_app/core/shared_widgets/app_selection_field.dart';
+import 'package:budget_app/core/shared_widgets/app_panel.dart';
 import 'package:budget_app/core/shared_widgets/app_scaffold.dart';
+import 'package:budget_app/core/shared_widgets/app_state_views.dart';
 import 'package:budget_app/domain/entities/category_entity.dart';
 import 'package:budget_app/domain/entities/enums.dart';
-import 'package:budget_app/l10n/app_localizations.dart';
-import 'package:budget_app/router/app_routes.dart';
 import 'package:budget_app/presentation/viewmodels/category_viewmodel.dart';
+import 'package:budget_app/presentation/viewmodels/transaction_viewmodel.dart';
+import 'package:budget_app/presentation/widgets/category_avatar.dart';
+import 'package:budget_app/router/app_routes.dart';
 
 class CategoriesManagementScreen extends ConsumerWidget {
   const CategoriesManagementScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final categories = ref.watch(categoryViewModelProvider);
     final l10n = context.localization;
     return AppScaffold(
       title: l10n.categories,
@@ -26,31 +27,72 @@ class CategoriesManagementScreen extends ConsumerWidget {
         icon: const Icon(Icons.add_rounded),
         label: Text(l10n.addCategory),
       ),
-      child: categories.when(
-        data: (items) => items.isEmpty
-            ? Center(child: Text(l10n.categoriesWillAppearHere))
-            : ListView(
-                padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
-                children: items
-                    .map(
-                      (category) => _CategoryCard(
-                        category: category,
-                        onEdit: () => context.push(
-                          AppRoutes.addEditCategory,
-                          extra: category,
-                        ),
-                        onDelete: () => _confirmDeleteCategory(
-                          context,
-                          ref,
-                          category.id,
-                          popAfterDelete: false,
+      child: ref
+          .watch(categoryViewModelProvider)
+          .when(
+            data: (categories) => categories.isEmpty
+                ? AppEmptyView(
+                    icon: Icons.category_outlined,
+                    message: l10n.categoriesWillAppearHere,
+                  )
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 96.h),
+                    children: [
+                      _CategoryGroup(
+                        title: l10n.expense,
+                        categories: categoriesForType(
+                          categories,
+                          TransactionType.expense,
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        loading: () => const Center(child: CircularProgressIndicator()),
+                      _CategoryGroup(
+                        title: l10n.income,
+                        categories: categoriesForType(
+                          categories,
+                          TransactionType.income,
+                        ),
+                      ),
+                    ],
+                  ),
+            error: (_, _) => AppErrorView(
+              onRetry: () => ref.invalidate(categoryViewModelProvider),
+            ),
+            loading: () => const AppLoadingView(),
+          ),
+    );
+  }
+}
+
+class _CategoryGroup extends StatelessWidget {
+  const _CategoryGroup({required this.title, required this.categories});
+
+  final String title;
+  final List<CategoryEntity> categories;
+
+  @override
+  Widget build(BuildContext context) {
+    if (categories.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: 20.h),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          SizedBox(height: 8.h),
+          AppPanel(
+            padding: EdgeInsets.zero,
+            children: [
+              for (final category in categories)
+                ListTile(
+                  onTap: () =>
+                      context.push(AppRoutes.addEditCategory, extra: category),
+                  leading: CategoryAvatar(category: category),
+                  title: Text(category.name),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -67,233 +109,222 @@ class AddEditCategoryScreen extends ConsumerStatefulWidget {
 }
 
 class _AddEditCategoryScreenState extends ConsumerState<AddEditCategoryScreen> {
-  late final TextEditingController controller;
-  late TransactionType type;
-
-  bool get isEditing => widget.category != null;
+  late final TextEditingController _name;
+  late TransactionType _type;
+  late int _iconCodePoint;
+  late int _colorHex;
+  bool _showNameError = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    controller = TextEditingController(text: widget.category?.name ?? '');
-    type = widget.category?.type ?? TransactionType.expense;
+    final category = widget.category;
+    _name = TextEditingController(text: category?.name);
+    _type = category?.type ?? TransactionType.expense;
+    _iconCodePoint = category == null
+        ? categoryIcons.first.codePoint
+        : categoryIconFromCodePoint(category.iconCodePoint).codePoint;
+    _colorHex = category?.colorHex ?? categoryColors.first;
   }
 
   @override
   void dispose() {
-    controller.dispose();
+    _name.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.localization;
+    final category = widget.category;
+    final textTheme = Theme.of(context).textTheme;
     return AppScaffold(
-      title: isEditing ? l10n.editCategory : l10n.addCategory,
+      title: category == null ? l10n.addCategory : l10n.editCategory,
       actions: [
-        if (isEditing)
+        if (category != null)
           IconButton(
             tooltip: l10n.delete,
-            onPressed: () => _confirmDeleteCategory(
-              context,
-              ref,
-              widget.category!.id,
-              popAfterDelete: true,
-            ),
+            onPressed: () => _deleteCategory(category.id),
             icon: const Icon(Icons.delete_outline_rounded),
           ),
       ],
+      bottomAction: FilledButton(
+        onPressed: _isSaving ? null : _save,
+        child: Text(l10n.saveCategory),
+      ),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 16.h),
         children: [
-          _CategoryPanel(
+          SegmentedButton<TransactionType>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: TransactionType.expense,
+                label: Text(l10n.expense),
+              ),
+              ButtonSegment(
+                value: TransactionType.income,
+                label: Text(l10n.income),
+              ),
+            ],
+            selected: {_type},
+            onSelectionChanged: (selection) =>
+                setState(() => _type = selection.first),
+          ),
+          SizedBox(height: 20.h),
+          TextField(
+            controller: _name,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) {
+              if (_showNameError) setState(() => _showNameError = false);
+            },
+            decoration: InputDecoration(
+              labelText: l10n.categoryName,
+              errorText: _showNameError ? l10n.enterCategoryName : null,
+              prefixIcon: Icon(
+                categoryIconFromCodePoint(_iconCodePoint),
+                color: Color(_colorHex),
+              ),
+            ),
+          ),
+          SizedBox(height: 20.h),
+          Text(l10n.color, style: textTheme.labelLarge),
+          SizedBox(height: 10.h),
+          Wrap(
+            spacing: 10.w,
+            runSpacing: 10.h,
             children: [
-              Text(
-                l10n.categoryDetails,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              SizedBox(height: 16.h),
-              TextField(
-                controller: controller,
-                decoration: InputDecoration(
-                  labelText: l10n.categoryName,
-                  prefixIcon: const Icon(Icons.category_rounded),
+              for (final color in {_colorHex, ...categoryColors})
+                _PickerOption(
+                  selected: color == _colorHex,
+                  color: Color(color),
+                  icon: color == _colorHex ? Icons.check_rounded : null,
+                  filled: true,
+                  onTap: () => setState(() => _colorHex = color),
                 ),
-              ),
-              SizedBox(height: 12.h),
-              AppSelectionField<TransactionType>(
-                label: l10n.type,
-                title: l10n.type,
-                selectedValue: type,
-                prefixIcon: const Icon(Icons.swap_vert_rounded),
-                options: TransactionType.values
-                    .map(
-                      (value) => AppSelectionOption(
-                        value: value,
-                        label: _transactionTypeLabel(l10n, value),
-                      ),
-                    )
-                    .toList(),
-                onSelected: (value) => setState(() => type = value),
-              ),
-              SizedBox(height: 18.h),
-              FilledButton.icon(
-                onPressed: () async {
-                  final name = controller.text.trim();
-                  if (name.isEmpty) return;
-
-                  if (isEditing) {
-                    final current = widget.category!;
-                    await ref
-                        .read(categoryViewModelProvider.notifier)
-                        .updateCategory(
-                          CategoryEntity(
-                            id: current.id,
-                            name: name,
-                            type: type,
-                            iconCodePoint: current.iconCodePoint,
-                            colorHex: current.colorHex,
-                          ),
-                        );
-                  } else {
-                    await ref
-                        .read(categoryViewModelProvider.notifier)
-                        .addCategory(
-                          name,
-                          type,
-                          Icons.category.codePoint,
-                          Colors.teal.toARGB32(),
-                        );
-                  }
-
-                  if (!context.mounted) return;
-                  context.pop(true);
-                },
-                icon: const Icon(Icons.check_rounded),
-                label: Text(l10n.saveCategory),
-              ),
+            ],
+          ),
+          SizedBox(height: 20.h),
+          Text(l10n.icon, style: textTheme.labelLarge),
+          SizedBox(height: 10.h),
+          Wrap(
+            spacing: 10.w,
+            runSpacing: 10.h,
+            children: [
+              for (final icon in categoryIcons)
+                _PickerOption(
+                  selected: icon.codePoint == _iconCodePoint,
+                  color: Color(_colorHex),
+                  icon: icon,
+                  onTap: () => setState(() => _iconCodePoint = icon.codePoint),
+                ),
             ],
           ),
         ],
       ),
     );
   }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _showNameError = true);
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      final viewModel = ref.read(categoryViewModelProvider.notifier);
+      final category = widget.category;
+      if (category == null) {
+        await viewModel.addCategory(name, _type, _iconCodePoint, _colorHex);
+      } else {
+        await viewModel.updateCategory(
+          CategoryEntity(
+            id: category.id,
+            name: name,
+            type: _type,
+            iconCodePoint: _iconCodePoint,
+            colorHex: _colorHex,
+          ),
+        );
+      }
+      if (!mounted) return;
+      context.pop(true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _deleteCategory(String id) async {
+    final l10n = context.localization;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.deleteCategoryQuestion),
+        content: Text(l10n.deleteCategoryMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    await ref.read(categoryViewModelProvider.notifier).deleteCategory(id);
+    if (!mounted) return;
+    context.pop(true);
+  }
 }
 
-class _CategoryCard extends StatelessWidget {
-  const _CategoryCard({
-    required this.category,
-    required this.onEdit,
-    required this.onDelete,
+class _PickerOption extends StatelessWidget {
+  const _PickerOption({
+    required this.selected,
+    required this.color,
+    required this.onTap,
+    this.icon,
+    this.filled = false,
   });
 
-  final CategoryEntity category;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.localization;
-    final color = Color(category.colorHex);
-    final icon = categoryIconFromCodePoint(category.iconCodePoint);
-    return Container(
-      margin: EdgeInsets.only(bottom: 10.h),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: ListTile(
-        onTap: onEdit,
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.14),
-          child: Icon(icon, color: color),
-        ),
-        title: Text(category.name),
-        subtitle: Text(_transactionTypeLabel(l10n, category.type)),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: l10n.edit,
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_rounded),
-            ),
-            IconButton(
-              tooltip: l10n.delete,
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
-          ],
+    final colorScheme = Theme.of(context).colorScheme;
+    final isSolid = filled || selected;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: isSolid ? color : colorScheme.surfaceContainerHighest,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: 48.r,
+            child: icon == null
+                ? null
+                : Icon(
+                    icon,
+                    color: isSolid
+                        ? Colors.white
+                        : colorScheme.onSurfaceVariant,
+                  ),
+          ),
         ),
       ),
     );
-  }
-}
-
-
-class _CategoryPanel extends StatelessWidget {
-  const _CategoryPanel({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.all(18.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(22.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
-  }
-}
-
-String _transactionTypeLabel(AppLocalizations l10n, TransactionType type) {
-  return type == TransactionType.income ? l10n.income : l10n.expense;
-}
-
-Future<void> _confirmDeleteCategory(
-  BuildContext context,
-  WidgetRef ref,
-  String id, {
-  required bool popAfterDelete,
-}) async {
-  final l10n = context.localization;
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(l10n.deleteCategoryQuestion),
-      content: Text(l10n.deleteCategoryMessage),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton.icon(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          icon: const Icon(Icons.delete_outline_rounded),
-          label: Text(l10n.delete),
-        ),
-      ],
-    ),
-  );
-
-  if (confirmed != true) return;
-  await ref.read(categoryViewModelProvider.notifier).deleteCategory(id);
-  if (!context.mounted) return;
-  if (popAfterDelete && Navigator.canPop(context)) {
-    context.pop(true);
   }
 }

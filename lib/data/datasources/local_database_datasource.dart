@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -11,7 +11,7 @@ import 'package:budget_app/data/models/transaction_model.dart';
 
 class LocalDatabaseDataSource {
   static const _databaseName = 'budget_app.db';
-  static const _databaseVersion = 3;
+  static const _databaseVersion = 4;
   static const _transactionsTable = 'transactions';
   static const _categoriesTable = 'categories';
   static const _budgetsTable = 'budgets';
@@ -39,6 +39,9 @@ class LocalDatabaseDataSource {
         }
         if (oldVersion < 3) {
           await _createBudgetsTable(db);
+        }
+        if (oldVersion < 4) {
+          await _addBudgetCurrencyColumn(db);
         }
       },
       onOpen: (db) async {
@@ -106,9 +109,33 @@ class LocalDatabaseDataSource {
             -- Stored but not authoritative: display spent is recomputed in BudgetViewModel.
             spent_amount REAL NOT NULL,
             alert_threshold_percent REAL NOT NULL,
-            rollover_enabled INTEGER NOT NULL
+            rollover_enabled INTEGER NOT NULL,
+            currency_code TEXT NOT NULL DEFAULT 'USD'
           )
         ''');
+  }
+
+  Future<void> _addBudgetCurrencyColumn(Database db) async {
+    await _createBudgetsTable(db);
+    final columns = await db.rawQuery('PRAGMA table_info($_budgetsTable)');
+    final hasCurrency = columns.any((c) => c['name'] == 'currency_code');
+    if (!hasCurrency) {
+      await db.execute(
+        'ALTER TABLE $_budgetsTable ADD COLUMN currency_code TEXT NOT NULL '
+        "DEFAULT 'USD'",
+      );
+      await db.execute('''
+          UPDATE $_budgetsTable SET currency_code = COALESCE(
+            (
+              SELECT currency_code FROM $_transactionsTable
+              GROUP BY currency_code
+              ORDER BY COUNT(*) DESC
+              LIMIT 1
+            ),
+            currency_code
+          )
+        ''');
+    }
   }
 
   Future<TransactionEntity> insertTransaction(

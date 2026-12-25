@@ -17,22 +17,17 @@
       "language": {}
     }
   },
-  "dashboard": "ဒက်ရှ်ဘုတ်",
   "totalBalance": "စုစုပေါင်း လက်ကျန်ငွေ",
   "income": "ဝင်ငွေ",
   "expense": "အသုံးစရိတ်",
-  "quickActions": "အမြန်လုပ်ဆောင်ချက်များ",
   "add": "ထည့်ရန်",
   "history": "မှတ်တမ်း",
   "budgets": "ဘတ်ဂျက်များ",
   "categories": "အမျိုးအစားများ",
   "recentTransactions": "နောက်ဆုံး ငွေလွှဲမှတ်တမ်းများ",
   "viewAll": "အားလုံးကြည့်ရန်",
-  "noTransactionsYet": "ငွေလွှဲမှတ်တမ်း မရှိသေးပါ",
   "topCategories": "အသုံးများသော အမျိုးအစားများ",
   "categoriesWillAppearHere": "အမျိုးအစားများ ဒီနေရာတွင် ပြပါမည်",
-  "spendingInsight": "အသုံးစရိတ် အကြံပြုချက်",
-  "spendingInsightMessage": "နေ့စဉ် အသုံးစရိတ်ငယ်များကို မှတ်သားပါက ဘတ်ဂျက်ကို ပိုမိုလွယ်ကူစွာ ထိန်းနိုင်ပါသည်။",
   "security": "လုံခြုံရေး",
   "fingerprintLogin": "လက်ဗွေဖြင့် ဝင်ရောက်ခြင်း",
   "fingerprintLoginDescription": "အက်ပ်ဖွင့်ချိန်တွင် လက်ဗွေစစ်ဆေးမှု လိုအပ်စေပါ။",
@@ -45,7 +40,6 @@
   "disableFingerprintLogin": "လက်ဗွေဝင်ရောက်မှု ပိတ်ရန်",
   "addCategory": "အမျိုးအစား ထည့်ရန်",
   "editCategory": "အမျိုးအစား ပြင်ရန်",
-  "categoryDetails": "အမျိုးအစား အသေးစိတ်",
   "categoryName": "အမျိုးအစား အမည်",
   "type": "ပုံစံ",
   "saveCategory": "အမျိုးအစား သိမ်းရန်",
@@ -56,8 +50,6 @@
   "deleteCategoryMessage": "ဤအမျိုးအစားကို စာရင်းမှ ဖယ်ရှားပါမည်။",
   "addTransaction": "ငွေလွှဲမှတ်တမ်း ထည့်ရန်",
   "editTransaction": "ငွေလွှဲမှတ်တမ်း ပြင်ရန်",
-  "transactionDetails": "ငွေလွှဲ အသေးစိတ်",
-  "updateDetails": "အသေးစိတ် ပြင်ရန်",
   "title": "ခေါင်းစဉ်",
   "amount": "ပမာဏ",
   "categoryOptional": "အမျိုးအစား (ရွေးချယ်နိုင်သည်)",
@@ -72,8 +64,6 @@
   "expenseOnly": "အသုံးစရိတ်သာ",
   "deleteTransactionQuestion": "ငွေလွှဲမှတ်တမ်း ဖျက်မလား?",
   "deleteTransactionMessage": "ဤငွေလွှဲမှတ်တမ်းကို အပြီးတိုင် ဖျက်ပါမည်။",
-  "budgetSetup": "ဘတ်ဂျက် သတ်မှတ်ရန်",
-  "budgetTitle": "ဘတ်ဂျက် ခေါင်းစဉ်",
   "limitAmount": "ကန့်သတ် ပမာဏ",
   "period": "ကာလ",
   "deleteBudgetQuestion": "ဘတ်ဂျက် ဖျက်မလား?",
@@ -81,8 +71,6 @@
   "setBudget": "ဘတ်ဂျက် သတ်မှတ်ရန်",
   "saveBudget": "ဘတ်ဂျက် သိမ်းရန်",
   "budgetDetail": "ဘတ်ဂျက် အသေးစိတ်",
-  "spent": "သုံးပြီး",
-  "limit": "ကန့်သတ်",
   "budgetAlert": "ဘတ်ဂျက် သတိပေးချက်",
   "budgetExceeded": "ဘတ်ဂျက် ကျော်လွန်နေပါပြီ",
   "budgetAlertMessage": "{title} သည် ဘတ်ဂျက်၏ {usagePercent}% ထိ ရောက်နေပါပြီ။\n{limitAmount} အနက် {spentAmount} သုံးပြီးပါပြီ။",
@@ -148,5 +136,41 @@
     "placeholders": {
       "count": {}
     }
-  }
+  },
+  "home": "ပင်မ",
+  "allCurrencies": "ငွေကြေးအားလုံး",
+  "defaultCurrency": "ပုံသေ ငွေကြေး",
+  "defaultCurrencyHint": "မှတ်တမ်းအသစ်များကို ဤငွေကြေးဖြင့် စပါမည်။ တစ်ခုချင်းစီတွင် ပြောင်းနိုင်ပါသည်။",
+  "spentThisMonth": "ဒီလ သုံးငွေ",
+  "incomeThisMonth": "ဒီလ ဝင်ငွေ",
+  "addFirstTransaction": "ပထမဆုံး အသုံးစရိတ် သို့မဟုတ် ဝင်ငွေကို ထည့်ပါ။",
+  "noTransactionsFound": "ဤစစ်ထုတ်မှုနှင့် ကိုက်ညီသော မှတ်တမ်း မရှိပါ။",
+  "allDates": "ရက်စွဲအားလုံး",
+  "today": "ဒီနေ့",
+  "yesterday": "မနေ့က",
+  "titleOptional": "ခေါင်းစဉ် (ရွေးချယ်နိုင်သည်)",
+  "enterAmount": "၀ ထက်ကြီးသော ပမာဏ ထည့်ပါ",
+  "editBudget": "ဘတ်ဂျက် ပြင်ရန်",
+  "noBudgetsYet": "ဘတ်ဂျက် မရှိသေးပါ။ သုံးနေသော ငွေကြေးတစ်ခုချင်းစီအတွက် သတ်မှတ်နိုင်ပါသည်။",
+  "allCategories": "အမျိုးအစားအားလုံး",
+  "daily": "နေ့စဉ်",
+  "weekly": "အပတ်စဉ်",
+  "monthly": "လစဉ်",
+  "amountLeft": "{amount} ကျန်",
+  "@amountLeft": {
+    "placeholders": {
+      "amount": {}
+    }
+  },
+  "amountOver": "{amount} ကျော်",
+  "@amountOver": {
+    "placeholders": {
+      "amount": {}
+    }
+  },
+  "enterCategoryName": "အမျိုးအစား အမည် ထည့်ပါ",
+  "color": "အရောင်",
+  "icon": "အိုင်ကွန်",
+  "loadFailed": "ဒေတာ ဖွင့်၍ မရပါ။",
+  "tryAgain": "ထပ်စမ်းရန်"
 }

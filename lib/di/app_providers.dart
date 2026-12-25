@@ -7,6 +7,10 @@ import 'package:budget_app/data/repositories/budget_repository_impl.dart';
 import 'package:budget_app/data/repositories/category_repository_impl.dart';
 import 'package:budget_app/data/repositories/dashboard_repository_impl.dart';
 import 'package:budget_app/data/repositories/transaction_repository_impl.dart';
+import 'package:budget_app/domain/repositories/budget_repository.dart';
+import 'package:budget_app/domain/repositories/category_repository.dart';
+import 'package:budget_app/domain/repositories/dashboard_repository.dart';
+import 'package:budget_app/domain/repositories/transaction_repository.dart';
 import 'package:budget_app/domain/usecases/add_budget_usecase.dart';
 import 'package:budget_app/domain/usecases/add_category_usecase.dart';
 import 'package:budget_app/domain/usecases/add_transaction_usecase.dart';
@@ -35,21 +39,19 @@ final localDatabaseDataSourceProvider = Provider<LocalDatabaseDataSource>((
   return LocalDatabaseDataSource();
 });
 
-final transactionRepositoryProvider = Provider<TransactionRepositoryImpl>((
-  ref,
-) {
+final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
   return TransactionRepositoryImpl(ref.watch(localDatabaseDataSourceProvider));
 });
 
-final categoryRepositoryProvider = Provider<CategoryRepositoryImpl>((ref) {
+final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
   return CategoryRepositoryImpl(ref.watch(localDatabaseDataSourceProvider));
 });
 
-final budgetRepositoryProvider = Provider<BudgetRepositoryImpl>((ref) {
+final budgetRepositoryProvider = Provider<BudgetRepository>((ref) {
   return BudgetRepositoryImpl(ref.watch(localDatabaseDataSourceProvider));
 });
 
-final dashboardRepositoryProvider = Provider<DashboardRepositoryImpl>((ref) {
+final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
   return DashboardRepositoryImpl(
     ref.watch(localDataSourceProvider),
     ref.watch(localDatabaseDataSourceProvider),

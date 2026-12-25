@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -7,6 +8,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import 'package:budget_app/core/services/pdf_text_builder.dart';
 import 'package:budget_app/domain/entities/enums.dart';
 import 'package:budget_app/domain/entities/transaction_entity.dart';
 
@@ -55,7 +57,18 @@ class ReportPdfExportStrings {
 class ReportPdfExportService {
   const ReportPdfExportService();
 
-  Future<String> exportReport({
+  static const _horizontalMargin = 32.0;
+  static const _cellPadding = 6.0;
+  static const _columnFlex = [2.0, 3.0, 2.0, 2.0, 1.5];
+  static const _primaryColor = PdfColor.fromInt(0xFF0E7C66);
+  static const _expenseColor = PdfColor.fromInt(0xFFE35D4F);
+  static const _incomeColor = PdfColor.fromInt(0xFF1B9E77);
+  static const _panelColor = PdfColor.fromInt(0xFFF5F7F6);
+
+  static final double _contentWidth =
+      PdfPageFormat.a4.width - _horizontalMargin * 2;
+
+  Future<Uint8List> buildReport({
     required String periodSubtitle,
     required DateTime startDate,
     required DateTime endDate,
@@ -69,77 +82,79 @@ class ReportPdfExportService {
     required double net,
     required ReportPdfExportStrings strings,
   }) async {
-    final filtered = transactions
-        .where((t) {
-          final date = _dateOnly(t.dateTime);
-          return !date.isBefore(_dateOnly(startDate)) &&
-              !date.isAfter(_dateOnly(endDate));
-        })
-        .toList()
-      ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    final filtered = transactions.where((t) {
+      final date = _dateOnly(t.dateTime);
+      return !date.isBefore(_dateOnly(startDate)) &&
+          !date.isAfter(_dateOnly(endDate));
+    }).toList()..sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
-    final regular = pw.Font.helvetica();
-    final bold = pw.Font.helveticaBold();
-
-    final primaryColor = PdfColor.fromHex('0E7C66');
-    const rowAltColor = PdfColor.fromInt(0xFFF5F7F6);
     final dateFormat = DateFormat.yMMMd(localeTag);
     final decimalPart = currencyDecimalDigits > 0
         ? '.${'0' * currencyDecimalDigits}'
         : '';
-    final amountFmt = NumberFormat('#,##0$decimalPart');
+    final amountFormat = NumberFormat('#,##0$decimalPart');
 
-    String fmt(double amount) => '$currencyCode ${amountFmt.format(amount)}';
+    String formatAmount(double amount) =>
+        '$currencyCode ${amountFormat.format(amount)}';
 
-    final doc = pw.Document(
-      theme: pw.ThemeData.withFont(base: regular, bold: bold),
+    final text = PdfTextBuilder();
+    final header = await _header(text, strings.reportTitle, periodSubtitle);
+    final summary = await _summary(
+      text,
+      strings: strings,
+      period: '${dateFormat.format(startDate)} - ${dateFormat.format(endDate)}',
+      generatedAt: DateFormat.yMMMd(localeTag).add_jm().format(DateTime.now()),
+      totalExpense: formatAmount(totalExpense),
+      totalIncome: formatAmount(totalIncome),
+      net: formatAmount(net),
+      transactionCount: filtered.length,
     );
-
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.symmetric(horizontal: 32, vertical: 36),
-        build: (ctx) => [
-          _header(
-            primaryColor: primaryColor,
-            reportTitle: strings.reportTitle,
-            periodSubtitle: periodSubtitle,
-            bold: bold,
-            regular: regular,
-          ),
-          pw.SizedBox(height: 24),
-          _summary(
-            strings: strings,
-            startDate: startDate,
-            endDate: endDate,
-            totalExpense: totalExpense,
-            totalIncome: totalIncome,
-            net: net,
-            transactionCount: filtered.length,
-            fmt: fmt,
-            dateFormat: dateFormat,
-            primaryColor: primaryColor,
-            bold: bold,
-            regular: regular,
-          ),
-          pw.SizedBox(height: 24),
-          _transactionsTable(
+    final transactionsLabel = await _sectionLabel(
+      text,
+      strings.transactionsSection,
+    );
+    final transactionsTable = filtered.isEmpty
+        ? _panel(await text.build('-', fontSize: 11, maxWidth: _contentWidth))
+        : await _transactionsTable(
+            text,
             strings: strings,
             transactions: filtered,
             categoryNames: categoryNames,
-            fmt: fmt,
+            formatAmount: formatAmount,
             dateFormat: dateFormat,
-            primaryColor: primaryColor,
-            rowAltColor: rowAltColor,
-            bold: bold,
-            regular: regular,
-          ),
-        ],
-      ),
-    );
+          );
 
-    final bytes = await doc.save();
-    final fileName = _buildFileName(periodSubtitle, startDate, endDate);
+    final doc = pw.Document()
+      ..addPage(
+        pw.MultiPage(
+          maxPages: 500,
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.symmetric(
+            horizontal: _horizontalMargin,
+            vertical: 36,
+          ),
+          build: (_) => [
+            header,
+            pw.SizedBox(height: 24),
+            summary,
+            pw.SizedBox(height: 24),
+            transactionsLabel,
+            pw.SizedBox(height: 8),
+            transactionsTable,
+          ],
+        ),
+      );
+    return doc.save();
+  }
+
+  Future<void> shareReport({
+    required Uint8List bytes,
+    required String title,
+    required String periodSubtitle,
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final fileName = _fileName(periodSubtitle, startDate, endDate);
     final dir = await getTemporaryDirectory();
     final file = File(p.join(dir.path, fileName));
     await file.create(recursive: true);
@@ -148,127 +163,91 @@ class ReportPdfExportService {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/pdf', name: fileName)],
-        subject: strings.reportTitle,
-        title: strings.reportTitle,
+        subject: title,
+        title: title,
       ),
     );
-
-    return fileName;
   }
 
-  pw.Widget _header({
-    required PdfColor primaryColor,
-    required String reportTitle,
-    required String periodSubtitle,
-    required pw.Font bold,
-    required pw.Font regular,
-  }) {
+  Future<pw.Widget> _header(
+    PdfTextBuilder text,
+    String reportTitle,
+    String periodSubtitle,
+  ) async {
+    final maxWidth = _contentWidth - 48;
     return pw.Container(
       width: double.infinity,
-      color: primaryColor,
+      color: _primaryColor,
       padding: const pw.EdgeInsets.fromLTRB(24, 20, 24, 24),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text(
+          await text.build(
             'Smart Budget',
-            style: pw.TextStyle(
-              font: bold,
-              fontSize: 9,
-              color: PdfColors.white,
-              letterSpacing: 2,
-            ),
+            fontSize: 9,
+            maxWidth: maxWidth,
+            color: PdfColors.white,
+            bold: true,
+            letterSpacing: 2,
           ),
           pw.SizedBox(height: 6),
-          pw.Text(
+          await text.build(
             reportTitle,
-            style: pw.TextStyle(
-              font: bold,
-              fontSize: 22,
-              color: PdfColors.white,
-            ),
+            fontSize: 22,
+            maxWidth: maxWidth,
+            color: PdfColors.white,
+            bold: true,
           ),
           pw.SizedBox(height: 4),
-          pw.Text(
+          await text.build(
             periodSubtitle,
-            style: pw.TextStyle(
-              font: regular,
-              fontSize: 12,
-              color: PdfColors.white,
-            ),
+            fontSize: 12,
+            maxWidth: maxWidth,
+            color: PdfColors.white,
           ),
         ],
       ),
     );
   }
 
-  pw.Widget _summary({
+  Future<pw.Widget> _summary(
+    PdfTextBuilder text, {
     required ReportPdfExportStrings strings,
-    required DateTime startDate,
-    required DateTime endDate,
-    required double totalExpense,
-    required double totalIncome,
-    required double net,
+    required String period,
+    required String generatedAt,
+    required String totalExpense,
+    required String totalIncome,
+    required String net,
     required int transactionCount,
-    required String Function(double) fmt,
-    required DateFormat dateFormat,
-    required PdfColor primaryColor,
-    required pw.Font bold,
-    required pw.Font regular,
-  }) {
+  }) async {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        _sectionLabel(strings.summarySection, primaryColor, bold),
+        await _sectionLabel(text, strings.summarySection),
         pw.SizedBox(height: 8),
-        pw.Container(
-          width: double.infinity,
-          padding: const pw.EdgeInsets.all(16),
-          decoration: pw.BoxDecoration(
-            color: const PdfColor.fromInt(0xFFF5F7F6),
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-            border: pw.Border.all(color: PdfColors.grey300),
-          ),
-          child: pw.Column(
+        _panel(
+          pw.Column(
             children: [
-              _summaryRow(
-                strings.periodLabel,
-                '${dateFormat.format(startDate)} – ${dateFormat.format(endDate)}',
-                bold,
-                regular,
-              ),
-              _summaryRow(
-                strings.generatedAtLabel,
-                DateFormat.yMMMd().add_jm().format(DateTime.now()),
-                bold,
-                regular,
-              ),
+              await _summaryRow(text, strings.periodLabel, period),
+              await _summaryRow(text, strings.generatedAtLabel, generatedAt),
               pw.Divider(color: PdfColors.grey300, height: 20),
-              _summaryRow(
+              await _summaryRow(
+                text,
                 strings.totalExpenseLabel,
-                fmt(totalExpense),
-                bold,
-                regular,
-                valueColor: PdfColor.fromHex('E35D4F'),
+                totalExpense,
+                valueColor: _expenseColor,
               ),
-              _summaryRow(
+              await _summaryRow(
+                text,
                 strings.totalIncomeLabel,
-                fmt(totalIncome),
-                bold,
-                regular,
-                valueColor: PdfColor.fromHex('1B9E77'),
+                totalIncome,
+                valueColor: _incomeColor,
               ),
-              _summaryRow(
-                strings.netLabel,
-                fmt(net),
-                bold,
-                regular,
-              ),
-              _summaryRow(
+              await _summaryRow(text, strings.netLabel, net),
+              await _summaryRow(
+                text,
                 strings.transactionCountLabel,
                 '$transactionCount',
-                bold,
-                regular,
               ),
             ],
           ),
@@ -277,176 +256,149 @@ class ReportPdfExportService {
     );
   }
 
-  pw.Widget _transactionsTable({
+  Future<pw.Widget> _transactionsTable(
+    PdfTextBuilder text, {
     required ReportPdfExportStrings strings,
     required List<TransactionEntity> transactions,
     required Map<String, String> categoryNames,
-    required String Function(double) fmt,
+    required String Function(double) formatAmount,
     required DateFormat dateFormat,
-    required PdfColor primaryColor,
-    required PdfColor rowAltColor,
-    required pw.Font bold,
-    required pw.Font regular,
-  }) {
-    if (transactions.isEmpty) {
-      return pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          _sectionLabel(strings.transactionsSection, primaryColor, bold),
-          pw.SizedBox(height: 8),
-          pw.Container(
-            width: double.infinity,
-            padding: const pw.EdgeInsets.all(16),
-            decoration: pw.BoxDecoration(
-              color: const PdfColor.fromInt(0xFFF5F7F6),
-              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-              border: pw.Border.all(color: PdfColors.grey300),
-            ),
-            child: pw.Text(
-              '–',
-              style: pw.TextStyle(font: regular, fontSize: 11),
-            ),
+  }) async {
+    final rows = [
+      pw.TableRow(
+        repeat: true,
+        decoration: const pw.BoxDecoration(color: _primaryColor),
+        children: await _cells(
+          text,
+          [
+            strings.dateLabel,
+            strings.titleLabel,
+            strings.categoryLabel,
+            strings.amountLabel,
+            strings.typeLabel,
+          ],
+          fontSize: 9,
+          color: PdfColors.white,
+          bold: true,
+        ),
+      ),
+    ];
+    for (final transaction in transactions) {
+      final isExpense = transaction.type == TransactionType.expense;
+      rows.add(
+        pw.TableRow(
+          decoration: pw.BoxDecoration(
+            color: rows.length.isEven ? _panelColor : PdfColors.white,
           ),
-        ],
+          children: await _cells(
+            text,
+            [
+              dateFormat.format(transaction.dateTime),
+              transaction.title,
+              categoryNames[transaction.categoryId] ??
+                  strings.unknownCategoryLabel,
+              formatAmount(transaction.amount),
+              isExpense ? strings.expenseLabel : strings.incomeLabel,
+            ],
+            fontSize: 8.5,
+            amountColor: isExpense ? _expenseColor : _incomeColor,
+          ),
+        ),
       );
     }
 
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
-        _sectionLabel(strings.transactionsSection, primaryColor, bold),
-        pw.SizedBox(height: 8),
-        pw.Table(
-          columnWidths: {
-            0: const pw.FlexColumnWidth(2),
-            1: const pw.FlexColumnWidth(3),
-            2: const pw.FlexColumnWidth(2),
-            3: const pw.FlexColumnWidth(2),
-            4: const pw.FlexColumnWidth(1.5),
-          },
-          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-          children: [
-            pw.TableRow(
-              decoration: pw.BoxDecoration(color: primaryColor),
-              children: [
-                _tableHeaderCell(strings.dateLabel, bold),
-                _tableHeaderCell(strings.titleLabel, bold),
-                _tableHeaderCell(strings.categoryLabel, bold),
-                _tableHeaderCell(strings.amountLabel, bold),
-                _tableHeaderCell(strings.typeLabel, bold),
-              ],
-            ),
-            for (var i = 0; i < transactions.length; i++)
-              pw.TableRow(
-                decoration: pw.BoxDecoration(
-                  color: i.isOdd ? rowAltColor : PdfColors.white,
-                ),
-                children: [
-                  _tableDataCell(
-                    dateFormat.format(transactions[i].dateTime),
-                    regular,
-                  ),
-                  _tableDataCell(transactions[i].title, regular),
-                  _tableDataCell(
-                    categoryNames[transactions[i].categoryId] ??
-                        strings.unknownCategoryLabel,
-                    regular,
-                  ),
-                  _tableDataCell(
-                    fmt(transactions[i].amount),
-                    regular,
-                    color: transactions[i].type == TransactionType.expense
-                        ? PdfColor.fromHex('E35D4F')
-                        : PdfColor.fromHex('1B9E77'),
-                  ),
-                  _tableDataCell(
-                    transactions[i].type == TransactionType.expense
-                        ? strings.expenseLabel
-                        : strings.incomeLabel,
-                    regular,
-                  ),
-                ],
-              ),
-          ],
+    return pw.Table(
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      columnWidths: {
+        for (var i = 0; i < _columnFlex.length; i++)
+          i: pw.FlexColumnWidth(_columnFlex[i]),
+      },
+      border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+      children: rows,
+    );
+  }
+
+  Future<List<pw.Widget>> _cells(
+    PdfTextBuilder text,
+    List<String> values, {
+    required double fontSize,
+    PdfColor color = PdfColors.black,
+    PdfColor? amountColor,
+    bool bold = false,
+  }) async {
+    const amountColumn = 3;
+    final totalFlex = _columnFlex.reduce((a, b) => a + b);
+    return [
+      for (var i = 0; i < values.length; i++)
+        pw.Padding(
+          padding: const pw.EdgeInsets.all(_cellPadding),
+          child: await text.build(
+            values[i],
+            fontSize: fontSize,
+            maxWidth:
+                _contentWidth * _columnFlex[i] / totalFlex - _cellPadding * 2,
+            color: i == amountColumn ? amountColor ?? color : color,
+            bold: bold,
+          ),
         ),
-      ],
-    );
+    ];
   }
 
-  pw.Widget _sectionLabel(String label, PdfColor color, pw.Font bold) {
-    return pw.Text(
-      label.toUpperCase(),
-      style: pw.TextStyle(
-        font: bold,
-        fontSize: 9,
-        color: color,
-        letterSpacing: 1.5,
+  pw.Widget _panel(pw.Widget child) {
+    return pw.Container(
+      width: double.infinity,
+      padding: const pw.EdgeInsets.all(16),
+      decoration: pw.BoxDecoration(
+        color: _panelColor,
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+        border: pw.Border.all(color: PdfColors.grey300),
       ),
+      child: child,
     );
   }
 
-  pw.Widget _summaryRow(
+  Future<pw.Widget> _sectionLabel(PdfTextBuilder text, String label) {
+    return text.build(
+      label.toUpperCase(),
+      fontSize: 9,
+      maxWidth: _contentWidth,
+      color: _primaryColor,
+      bold: true,
+      letterSpacing: 1.5,
+    );
+  }
+
+  Future<pw.Widget> _summaryRow(
+    PdfTextBuilder text,
     String label,
-    String value,
-    pw.Font bold,
-    pw.Font regular, {
-    PdfColor? valueColor,
-  }) {
+    String value, {
+    PdfColor valueColor = PdfColors.black,
+  }) async {
+    final maxWidth = _contentWidth / 2 - 16;
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 4),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text(
+          await text.build(
             label,
-            style: pw.TextStyle(
-              font: regular,
-              fontSize: 11,
-              color: PdfColors.grey700,
-            ),
+            fontSize: 11,
+            maxWidth: maxWidth,
+            color: PdfColors.grey700,
           ),
-          pw.Text(
+          await text.build(
             value,
-            style: pw.TextStyle(
-              font: bold,
-              fontSize: 11,
-              color: valueColor ?? PdfColors.black,
-            ),
+            fontSize: 11,
+            maxWidth: maxWidth,
+            color: valueColor,
+            bold: true,
           ),
         ],
       ),
     );
   }
 
-  pw.Widget _tableHeaderCell(String text, pw.Font bold) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-      child: pw.Text(
-        text,
-        style: pw.TextStyle(font: bold, fontSize: 9, color: PdfColors.white),
-      ),
-    );
-  }
-
-  pw.Widget _tableDataCell(
-    String text,
-    pw.Font regular, {
-    PdfColor? color,
-  }) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      child: pw.Text(
-        text,
-        style: pw.TextStyle(
-          font: regular,
-          fontSize: 8.5,
-          color: color ?? PdfColors.black,
-        ),
-      ),
-    );
-  }
-
-  String _buildFileName(
+  String _fileName(
     String periodSubtitle,
     DateTime startDate,
     DateTime endDate,

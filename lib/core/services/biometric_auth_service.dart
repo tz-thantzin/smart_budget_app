@@ -20,7 +20,7 @@ class BiometricAuthService {
     if (!await canAuthenticate()) return false;
 
     try {
-      return _authentication.authenticate(
+      return await _authentication.authenticate(
         localizedReason: reason,
         biometricOnly: true,
         persistAcrossBackgrounding: true,

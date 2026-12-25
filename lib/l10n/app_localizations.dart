@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -170,12 +167,6 @@ abstract class AppLocalizations {
   /// **'Language changed to {language}.'**
   String languageChanged(Object language);
 
-  /// No description provided for @dashboard.
-  ///
-  /// In en, this message translates to:
-  /// **'Dashboard'**
-  String get dashboard;
-
   /// No description provided for @totalBalance.
   ///
   /// In en, this message translates to:
@@ -193,12 +184,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Expense'**
   String get expense;
-
-  /// No description provided for @quickActions.
-  ///
-  /// In en, this message translates to:
-  /// **'Quick actions'**
-  String get quickActions;
 
   /// No description provided for @add.
   ///
@@ -236,12 +221,6 @@ abstract class AppLocalizations {
   /// **'View all'**
   String get viewAll;
 
-  /// No description provided for @noTransactionsYet.
-  ///
-  /// In en, this message translates to:
-  /// **'No transactions yet'**
-  String get noTransactionsYet;
-
   /// No description provided for @topCategories.
   ///
   /// In en, this message translates to:
@@ -253,18 +232,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Categories will appear here'**
   String get categoriesWillAppearHere;
-
-  /// No description provided for @spendingInsight.
-  ///
-  /// In en, this message translates to:
-  /// **'Spending insight'**
-  String get spendingInsight;
-
-  /// No description provided for @spendingInsightMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Track small expenses daily to keep your budget easier to manage.'**
-  String get spendingInsightMessage;
 
   /// No description provided for @security.
   ///
@@ -338,12 +305,6 @@ abstract class AppLocalizations {
   /// **'Edit category'**
   String get editCategory;
 
-  /// No description provided for @categoryDetails.
-  ///
-  /// In en, this message translates to:
-  /// **'Category details'**
-  String get categoryDetails;
-
   /// No description provided for @categoryName.
   ///
   /// In en, this message translates to:
@@ -403,18 +364,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit Transaction'**
   String get editTransaction;
-
-  /// No description provided for @transactionDetails.
-  ///
-  /// In en, this message translates to:
-  /// **'Transaction details'**
-  String get transactionDetails;
-
-  /// No description provided for @updateDetails.
-  ///
-  /// In en, this message translates to:
-  /// **'Update details'**
-  String get updateDetails;
 
   /// No description provided for @title.
   ///
@@ -500,18 +449,6 @@ abstract class AppLocalizations {
   /// **'This transaction will be removed permanently.'**
   String get deleteTransactionMessage;
 
-  /// No description provided for @budgetSetup.
-  ///
-  /// In en, this message translates to:
-  /// **'Budget setup'**
-  String get budgetSetup;
-
-  /// No description provided for @budgetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Budget Title'**
-  String get budgetTitle;
-
   /// No description provided for @limitAmount.
   ///
   /// In en, this message translates to:
@@ -553,18 +490,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Budget Detail'**
   String get budgetDetail;
-
-  /// No description provided for @spent.
-  ///
-  /// In en, this message translates to:
-  /// **'Spent'**
-  String get spent;
-
-  /// No description provided for @limit.
-  ///
-  /// In en, this message translates to:
-  /// **'Limit'**
-  String get limit;
 
   /// No description provided for @budgetAlert.
   ///
@@ -792,6 +717,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transactions ({count})'**
   String transactionsHeader(Object count);
+
+  /// No description provided for @home.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get home;
+
+  /// No description provided for @allCurrencies.
+  ///
+  /// In en, this message translates to:
+  /// **'All currencies'**
+  String get allCurrencies;
+
+  /// No description provided for @defaultCurrency.
+  ///
+  /// In en, this message translates to:
+  /// **'Default currency'**
+  String get defaultCurrency;
+
+  /// No description provided for @defaultCurrencyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'New entries start with this currency. You can switch it on each one.'**
+  String get defaultCurrencyHint;
+
+  /// No description provided for @spentThisMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Spent this month'**
+  String get spentThisMonth;
+
+  /// No description provided for @incomeThisMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Income this month'**
+  String get incomeThisMonth;
+
+  /// No description provided for @addFirstTransaction.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your first expense or income to see it here.'**
+  String get addFirstTransaction;
+
+  /// No description provided for @noTransactionsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches these filters.'**
+  String get noTransactionsFound;
+
+  /// No description provided for @allDates.
+  ///
+  /// In en, this message translates to:
+  /// **'All dates'**
+  String get allDates;
+
+  /// No description provided for @today.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get today;
+
+  /// No description provided for @yesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// No description provided for @titleOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Title (optional)'**
+  String get titleOptional;
+
+  /// No description provided for @enterAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an amount above 0'**
+  String get enterAmount;
+
+  /// No description provided for @editBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Budget'**
+  String get editBudget;
+
+  /// No description provided for @noBudgetsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No budgets yet. Set one for each currency you spend in.'**
+  String get noBudgetsYet;
+
+  /// No description provided for @allCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories'**
+  String get allCategories;
+
+  /// No description provided for @daily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily'**
+  String get daily;
+
+  /// No description provided for @weekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly'**
+  String get weekly;
+
+  /// No description provided for @monthly.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly'**
+  String get monthly;
+
+  /// No description provided for @amountLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} left'**
+  String amountLeft(Object amount);
+
+  /// No description provided for @amountOver.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} over'**
+  String amountOver(Object amount);
+
+  /// No description provided for @enterCategoryName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a category name'**
+  String get enterCategoryName;
+
+  /// No description provided for @color.
+  ///
+  /// In en, this message translates to:
+  /// **'Color'**
+  String get color;
+
+  /// No description provided for @icon.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get icon;
+
+  /// No description provided for @loadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load your data.'**
+  String get loadFailed;
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
 }
 
 class _AppLocalizationsDelegate

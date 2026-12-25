@@ -1,5 +1,5 @@
 import 'package:budget_app/core/theme/app_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,5 +29,26 @@ void main() {
     expect(theme.textTheme.bodyMedium?.color, textColor);
     expect(theme.textTheme.bodySmall?.color, textColor);
     expect(theme.textTheme.labelLarge?.color, textColor);
+  });
+
+  testWidgets('status bar icons stay visible in both themes', (tester) async {
+    late final ThemeData light;
+    late final ThemeData dark;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (context, child) {
+          light = AppTheme.lightTheme;
+          dark = AppTheme.darkTheme;
+          return const SizedBox();
+        },
+      ),
+    );
+
+    Brightness? iconBrightness(ThemeData theme) =>
+        theme.appBarTheme.systemOverlayStyle?.statusBarIconBrightness;
+
+    expect(iconBrightness(light), Brightness.dark);
+    expect(iconBrightness(dark), Brightness.light);
   });
 }

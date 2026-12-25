@@ -2,6 +2,28 @@ import 'package:budget_app/domain/entities/enums.dart';
 
 const _unsetCategoryId = Object();
 
+extension BudgetPeriodRange on BudgetPeriodType {
+  DateTime startOn(DateTime date) => switch (this) {
+    BudgetPeriodType.daily => DateTime(date.year, date.month, date.day),
+    BudgetPeriodType.weekly => DateTime(
+      date.year,
+      date.month,
+      date.day - date.weekday + 1,
+    ),
+    BudgetPeriodType.monthly => DateTime(date.year, date.month),
+  };
+
+  DateTime endOn(DateTime date) => switch (this) {
+    BudgetPeriodType.daily => DateTime(date.year, date.month, date.day),
+    BudgetPeriodType.weekly => DateTime(
+      date.year,
+      date.month,
+      date.day - date.weekday + 7,
+    ),
+    BudgetPeriodType.monthly => DateTime(date.year, date.month + 1, 0),
+  };
+}
+
 class BudgetEntity {
   const BudgetEntity({
     required this.id,
@@ -13,6 +35,7 @@ class BudgetEntity {
     required this.spentAmount,
     required this.alertThresholdPercent,
     required this.rolloverEnabled,
+    required this.currencyCode,
     this.categoryId,
   });
 
@@ -26,8 +49,18 @@ class BudgetEntity {
   final double spentAmount;
   final double alertThresholdPercent;
   final bool rolloverEnabled;
+  final String currencyCode;
 
   double get usagePercent => amountLimit == 0 ? 0 : spentAmount / amountLimit;
+  double get remainingAmount => amountLimit - spentAmount;
+  bool get isOverLimit => spentAmount > amountLimit;
+  bool get needsAlert =>
+      amountLimit > 0 && usagePercent >= alertThresholdPercent;
+
+  BudgetEntity forPeriodOn(DateTime date) => copyWith(
+    startDate: periodType.startOn(date),
+    endDate: periodType.endOn(date),
+  );
 
   BudgetEntity copyWith({
     String? id,
@@ -40,6 +73,7 @@ class BudgetEntity {
     double? spentAmount,
     double? alertThresholdPercent,
     bool? rolloverEnabled,
+    String? currencyCode,
   }) {
     return BudgetEntity(
       id: id ?? this.id,
@@ -55,6 +89,7 @@ class BudgetEntity {
       alertThresholdPercent:
           alertThresholdPercent ?? this.alertThresholdPercent,
       rolloverEnabled: rolloverEnabled ?? this.rolloverEnabled,
+      currencyCode: currencyCode ?? this.currencyCode,
     );
   }
 }

@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -47,9 +48,6 @@ class AppLocalizationsMy extends AppLocalizations {
   }
 
   @override
-  String get dashboard => 'ဒက်ရှ်ဘုတ်';
-
-  @override
   String get totalBalance => 'စုစုပေါင်း လက်ကျန်ငွေ';
 
   @override
@@ -57,9 +55,6 @@ class AppLocalizationsMy extends AppLocalizations {
 
   @override
   String get expense => 'အသုံးစရိတ်';
-
-  @override
-  String get quickActions => 'အမြန်လုပ်ဆောင်ချက်များ';
 
   @override
   String get add => 'ထည့်ရန်';
@@ -80,20 +75,10 @@ class AppLocalizationsMy extends AppLocalizations {
   String get viewAll => 'အားလုံးကြည့်ရန်';
 
   @override
-  String get noTransactionsYet => 'ငွေလွှဲမှတ်တမ်း မရှိသေးပါ';
-
-  @override
   String get topCategories => 'အသုံးများသော အမျိုးအစားများ';
 
   @override
   String get categoriesWillAppearHere => 'အမျိုးအစားများ ဒီနေရာတွင် ပြပါမည်';
-
-  @override
-  String get spendingInsight => 'အသုံးစရိတ် အကြံပြုချက်';
-
-  @override
-  String get spendingInsightMessage =>
-      'နေ့စဉ် အသုံးစရိတ်ငယ်များကို မှတ်သားပါက ဘတ်ဂျက်ကို ပိုမိုလွယ်ကူစွာ ထိန်းနိုင်ပါသည်။';
 
   @override
   String get security => 'လုံခြုံရေး';
@@ -134,9 +119,6 @@ class AppLocalizationsMy extends AppLocalizations {
   String get editCategory => 'အမျိုးအစား ပြင်ရန်';
 
   @override
-  String get categoryDetails => 'အမျိုးအစား အသေးစိတ်';
-
-  @override
   String get categoryName => 'အမျိုးအစား အမည်';
 
   @override
@@ -165,12 +147,6 @@ class AppLocalizationsMy extends AppLocalizations {
 
   @override
   String get editTransaction => 'ငွေလွှဲမှတ်တမ်း ပြင်ရန်';
-
-  @override
-  String get transactionDetails => 'ငွေလွှဲ အသေးစိတ်';
-
-  @override
-  String get updateDetails => 'အသေးစိတ် ပြင်ရန်';
 
   @override
   String get title => 'ခေါင်းစဉ်';
@@ -216,12 +192,6 @@ class AppLocalizationsMy extends AppLocalizations {
       'ဤငွေလွှဲမှတ်တမ်းကို အပြီးတိုင် ဖျက်ပါမည်။';
 
   @override
-  String get budgetSetup => 'ဘတ်ဂျက် သတ်မှတ်ရန်';
-
-  @override
-  String get budgetTitle => 'ဘတ်ဂျက် ခေါင်းစဉ်';
-
-  @override
   String get limitAmount => 'ကန့်သတ် ပမာဏ';
 
   @override
@@ -241,12 +211,6 @@ class AppLocalizationsMy extends AppLocalizations {
 
   @override
   String get budgetDetail => 'ဘတ်ဂျက် အသေးစိတ်';
-
-  @override
-  String get spent => 'သုံးပြီး';
-
-  @override
-  String get limit => 'ကန့်သတ်';
 
   @override
   String get budgetAlert => 'ဘတ်ဂျက် သတိပေးချက်';
@@ -373,4 +337,90 @@ class AppLocalizationsMy extends AppLocalizations {
   String transactionsHeader(Object count) {
     return 'ငွေလွှဲမှတ်တမ်း ($count)';
   }
+
+  @override
+  String get home => 'ပင်မ';
+
+  @override
+  String get allCurrencies => 'ငွေကြေးအားလုံး';
+
+  @override
+  String get defaultCurrency => 'ပုံသေ ငွေကြေး';
+
+  @override
+  String get defaultCurrencyHint =>
+      'မှတ်တမ်းအသစ်များကို ဤငွေကြေးဖြင့် စပါမည်။ တစ်ခုချင်းစီတွင် ပြောင်းနိုင်ပါသည်။';
+
+  @override
+  String get spentThisMonth => 'ဒီလ သုံးငွေ';
+
+  @override
+  String get incomeThisMonth => 'ဒီလ ဝင်ငွေ';
+
+  @override
+  String get addFirstTransaction =>
+      'ပထမဆုံး အသုံးစရိတ် သို့မဟုတ် ဝင်ငွေကို ထည့်ပါ။';
+
+  @override
+  String get noTransactionsFound =>
+      'ဤစစ်ထုတ်မှုနှင့် ကိုက်ညီသော မှတ်တမ်း မရှိပါ။';
+
+  @override
+  String get allDates => 'ရက်စွဲအားလုံး';
+
+  @override
+  String get today => 'ဒီနေ့';
+
+  @override
+  String get yesterday => 'မနေ့က';
+
+  @override
+  String get titleOptional => 'ခေါင်းစဉ် (ရွေးချယ်နိုင်သည်)';
+
+  @override
+  String get enterAmount => '၀ ထက်ကြီးသော ပမာဏ ထည့်ပါ';
+
+  @override
+  String get editBudget => 'ဘတ်ဂျက် ပြင်ရန်';
+
+  @override
+  String get noBudgetsYet =>
+      'ဘတ်ဂျက် မရှိသေးပါ။ သုံးနေသော ငွေကြေးတစ်ခုချင်းစီအတွက် သတ်မှတ်နိုင်ပါသည်။';
+
+  @override
+  String get allCategories => 'အမျိုးအစားအားလုံး';
+
+  @override
+  String get daily => 'နေ့စဉ်';
+
+  @override
+  String get weekly => 'အပတ်စဉ်';
+
+  @override
+  String get monthly => 'လစဉ်';
+
+  @override
+  String amountLeft(Object amount) {
+    return '$amount ကျန်';
+  }
+
+  @override
+  String amountOver(Object amount) {
+    return '$amount ကျော်';
+  }
+
+  @override
+  String get enterCategoryName => 'အမျိုးအစား အမည် ထည့်ပါ';
+
+  @override
+  String get color => 'အရောင်';
+
+  @override
+  String get icon => 'အိုင်ကွန်';
+
+  @override
+  String get loadFailed => 'ဒေတာ ဖွင့်၍ မရပါ။';
+
+  @override
+  String get tryAgain => 'ထပ်စမ်းရန်';
 }

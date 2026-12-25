@@ -17,22 +17,17 @@
       "language": {}
     }
   },
-  "dashboard": "Dashboard",
   "totalBalance": "Total balance",
   "income": "Income",
   "expense": "Expense",
-  "quickActions": "Quick actions",
   "add": "Add",
   "history": "History",
   "budgets": "Budgets",
   "categories": "Categories",
   "recentTransactions": "Recent transactions",
   "viewAll": "View all",
-  "noTransactionsYet": "No transactions yet",
   "topCategories": "Top categories",
   "categoriesWillAppearHere": "Categories will appear here",
-  "spendingInsight": "Spending insight",
-  "spendingInsightMessage": "Track small expenses daily to keep your budget easier to manage.",
   "security": "Security",
   "fingerprintLogin": "Fingerprint login",
   "fingerprintLoginDescription": "Require fingerprint authentication when opening the app.",
@@ -42,10 +37,9 @@
   "fingerprintDeactivated": "Fingerprint login deactivated",
   "login": "Login",
   "unlockApp": "Unlock App",
-  "disableFingerprintLogin": "Disable fingerprint login"
-  ,"addCategory": "Add category",
+  "disableFingerprintLogin": "Disable fingerprint login",
+  "addCategory": "Add category",
   "editCategory": "Edit category",
-  "categoryDetails": "Category details",
   "categoryName": "Category name",
   "type": "Type",
   "saveCategory": "Save Category",
@@ -56,8 +50,6 @@
   "deleteCategoryMessage": "This category will be removed from the category list.",
   "addTransaction": "Add Transaction",
   "editTransaction": "Edit Transaction",
-  "transactionDetails": "Transaction details",
-  "updateDetails": "Update details",
   "title": "Title",
   "amount": "Amount",
   "categoryOptional": "Category (optional)",
@@ -72,8 +64,6 @@
   "expenseOnly": "Expense only",
   "deleteTransactionQuestion": "Delete transaction?",
   "deleteTransactionMessage": "This transaction will be removed permanently.",
-  "budgetSetup": "Budget setup",
-  "budgetTitle": "Budget Title",
   "limitAmount": "Limit Amount",
   "period": "Period",
   "deleteBudgetQuestion": "Delete budget?",
@@ -81,8 +71,6 @@
   "setBudget": "Set Budget",
   "saveBudget": "Save Budget",
   "budgetDetail": "Budget Detail",
-  "spent": "Spent",
-  "limit": "Limit",
   "budgetAlert": "Budget alert",
   "budgetExceeded": "Budget exceeded",
   "budgetAlertMessage": "{title} is at {usagePercent}% of its budget.\nSpent {spentAmount} of {limitAmount}.",
@@ -148,5 +136,41 @@
     "placeholders": {
       "count": {}
     }
-  }
+  },
+  "home": "Home",
+  "allCurrencies": "All currencies",
+  "defaultCurrency": "Default currency",
+  "defaultCurrencyHint": "New entries start with this currency. You can switch it on each one.",
+  "spentThisMonth": "Spent this month",
+  "incomeThisMonth": "Income this month",
+  "addFirstTransaction": "Add your first expense or income to see it here.",
+  "noTransactionsFound": "Nothing matches these filters.",
+  "allDates": "All dates",
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "titleOptional": "Title (optional)",
+  "enterAmount": "Enter an amount above 0",
+  "editBudget": "Edit Budget",
+  "noBudgetsYet": "No budgets yet. Set one for each currency you spend in.",
+  "allCategories": "All categories",
+  "daily": "Daily",
+  "weekly": "Weekly",
+  "monthly": "Monthly",
+  "amountLeft": "{amount} left",
+  "@amountLeft": {
+    "placeholders": {
+      "amount": {}
+    }
+  },
+  "amountOver": "{amount} over",
+  "@amountOver": {
+    "placeholders": {
+      "amount": {}
+    }
+  },
+  "enterCategoryName": "Enter a category name",
+  "color": "Color",
+  "icon": "Icon",
+  "loadFailed": "Couldn't load your data.",
+  "tryAgain": "Try again"
 }

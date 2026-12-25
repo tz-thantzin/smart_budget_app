@@ -1,5 +1,30 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:budget_app/core/constants/app_currency.dart';
+
+extension MoneyColors on ColorScheme {
+  Color get income => brightness == Brightness.light
+      ? const Color(0xFF0F7354)
+      : const Color(0xFF6FD6AE);
+
+  Color get warning => brightness == Brightness.light
+      ? const Color(0xFF8A5300)
+      : const Color(0xFFFFB95C);
+
+  Color currencyAccent(AppCurrency currency) =>
+      onSurfaceTint(Color(currency.colorHex));
+
+  Color onSurfaceTint(Color color) => brightness == Brightness.light
+      ? color
+      : Color.lerp(color, Colors.white, 0.5)!;
+}
+
+extension TabularFigures on TextStyle {
+  TextStyle get tabular =>
+      copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+}
 
 class AppTheme {
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
@@ -23,7 +48,7 @@ class AppTheme {
         .apply(bodyColor: defaultTextColor, displayColor: defaultTextColor)
         .copyWith(
           headlineLarge: base.textTheme.headlineLarge?.copyWith(
-            fontSize: 30.sp,
+            fontSize: 34.sp,
             fontWeight: FontWeight.w800,
             color: defaultTextColor,
           ),
@@ -33,7 +58,7 @@ class AppTheme {
             color: defaultTextColor,
           ),
           titleMedium: base.textTheme.titleMedium?.copyWith(
-            fontSize: 18.sp,
+            fontSize: 17.sp,
             fontWeight: FontWeight.w700,
             color: defaultTextColor,
           ),
@@ -47,8 +72,12 @@ class AppTheme {
             fontWeight: FontWeight.w400,
             color: defaultTextColor,
           ),
+          bodyMedium: base.textTheme.bodyMedium?.copyWith(
+            fontSize: 14.sp,
+            color: defaultTextColor,
+          ),
           labelLarge: base.textTheme.labelLarge?.copyWith(
-            fontSize: 15.sp,
+            fontSize: 14.sp,
             fontWeight: FontWeight.w600,
             color: defaultTextColor,
           ),
@@ -65,6 +94,17 @@ class AppTheme {
         elevation: 0,
         backgroundColor: Colors.transparent,
         foregroundColor: colorScheme.onSurface,
+        systemOverlayStyle:
+            (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(
+                  statusBarColor: Colors.transparent,
+                  systemNavigationBarColor: isDark
+                      ? const Color(0xFF18201E)
+                      : Colors.white,
+                  systemNavigationBarIconBrightness: isDark
+                      ? Brightness.light
+                      : Brightness.dark,
+                ),
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: colorScheme.onSurface,
         ),
@@ -109,9 +149,13 @@ class AppTheme {
           color: colorScheme.outlineVariant.withValues(alpha: 0.65),
         ),
       ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: isDark ? const Color(0xFF18201E) : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        height: 68.h,
+      ),
       listTileTheme: ListTileThemeData(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
     );
   }

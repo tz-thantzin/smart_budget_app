@@ -1,12 +1,16 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:budget_app/core/constants/app_currency.dart';
 import 'package:budget_app/core/extensions/build_context_extensions.dart';
+import 'package:budget_app/core/shared_widgets/app_panel.dart';
 import 'package:budget_app/core/shared_widgets/app_scaffold.dart';
+import 'package:budget_app/core/shared_widgets/app_state_views.dart';
 import 'package:budget_app/presentation/viewmodels/settings_viewmodel.dart';
+import 'package:budget_app/router/app_routes.dart';
 
 class SettingsScreen extends HookConsumerWidget {
   const SettingsScreen({super.key});
@@ -23,11 +27,9 @@ class SettingsScreen extends HookConsumerWidget {
         data: (data) => ListView(
           padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 32.h),
           children: [
-            _AppHeaderCard(),
-            SizedBox(height: 24.h),
             _SectionLabel(label: l10n.appearance),
             SizedBox(height: 8.h),
-            _SettingsCard(
+            AppPanel(
               children: [
                 _ThemeSelectorRow(
                   groupValue: data.themeMode,
@@ -41,7 +43,7 @@ class SettingsScreen extends HookConsumerWidget {
             SizedBox(height: 20.h),
             _SectionLabel(label: l10n.language),
             SizedBox(height: 8.h),
-            _SettingsCard(
+            AppPanel(
               children: [
                 _LanguageSelectorRow(
                   groupValue: data.locale,
@@ -52,22 +54,34 @@ class SettingsScreen extends HookConsumerWidget {
               ],
             ),
             SizedBox(height: 20.h),
-            _SectionLabel(label: l10n.currency),
+            _SectionLabel(label: l10n.defaultCurrency),
             SizedBox(height: 8.h),
-            _SettingsCard(
+            AppPanel(
               children: [
                 _CurrencyRow(
                   currencyCode: data.currencyCode,
-                  label: l10n.currency,
+                  hint: l10n.defaultCurrencyHint,
                   onTap: () =>
                       _showCurrencyPicker(context, ref, data.currencyCode),
                 ),
               ],
             ),
             SizedBox(height: 20.h),
+            AppPanel(
+              padding: EdgeInsets.zero,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: Text(l10n.categories),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.categories),
+                ),
+              ],
+            ),
+            SizedBox(height: 20.h),
             _SectionLabel(label: l10n.security),
             SizedBox(height: 8.h),
-            _SettingsCard(
+            AppPanel(
               children: [
                 _FingerprintRow(
                   enabled: data.fingerprintLoginEnabled,
@@ -80,8 +94,10 @@ class SettingsScreen extends HookConsumerWidget {
             ),
           ],
         ),
-        error: (error, _) => Center(child: Text('Error: $error')),
-        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => AppErrorView(
+          onRetry: () => ref.invalidate(settingsViewModelProvider),
+        ),
+        loading: () => const AppLoadingView(),
       ),
     );
   }
@@ -229,16 +245,14 @@ class SettingsScreen extends HookConsumerWidget {
           reason: l10n.fingerprintAuthReason,
         );
     if (!context.mounted) return;
-    if (saved) {
-      _showSnackBarMessage(
-        context,
-        enabled ? l10n.fingerprintActivated : l10n.fingerprintDeactivated,
-      );
+    if (!saved) {
+      _showSnackBarMessage(context, l10n.fingerprintFailed);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(l10n.fingerprintFailed)));
+    _showSnackBarMessage(
+      context,
+      enabled ? l10n.fingerprintActivated : l10n.fingerprintDeactivated,
+    );
   }
 
   void _showSavedMessage(BuildContext context) {
@@ -252,65 +266,6 @@ class SettingsScreen extends HookConsumerWidget {
   }
 }
 
-class _AppHeaderCard extends StatelessWidget {
-  const _AppHeaderCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 18.h),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary,
-        borderRadius: BorderRadius.circular(24.r),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.primary.withValues(alpha: 0.22),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: EdgeInsets.all(12.w),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.onPrimary.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16.r),
-            ),
-            child: Icon(
-              Icons.account_balance_wallet_rounded,
-              size: 30.sp,
-              color: theme.colorScheme.onPrimary,
-            ),
-          ),
-          SizedBox(width: 16.w),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Smart Budget',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: theme.colorScheme.onPrimary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                'Personal Finance Manager',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onPrimary.withValues(alpha: 0.78),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({required this.label});
 
@@ -320,39 +275,7 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(left: 4.w),
-      child: Text(
-        label.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 1.2,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.all(16.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(22.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
+      child: Text(label, style: Theme.of(context).textTheme.titleMedium),
     );
   }
 }
@@ -454,8 +377,7 @@ class _ThemeOption extends StatelessWidget {
                   color: selected
                       ? theme.colorScheme.onPrimary
                       : theme.colorScheme.onSurfaceVariant,
-                  fontWeight:
-                      selected ? FontWeight.w700 : FontWeight.normal,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
                 ),
               ),
             ],
@@ -566,12 +488,12 @@ class _LanguageOption extends StatelessWidget {
 class _CurrencyRow extends StatelessWidget {
   const _CurrencyRow({
     required this.currencyCode,
-    required this.label,
+    required this.hint,
     required this.onTap,
   });
 
   final String currencyCode;
-  final String label;
+  final String hint;
   final VoidCallback onTap;
 
   @override
@@ -587,14 +509,14 @@ class _CurrencyRow extends StatelessWidget {
             width: 44.w,
             height: 44.w,
             decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
+              color: Color(currency.colorHex),
               borderRadius: BorderRadius.circular(12.r),
             ),
             child: Center(
               child: Text(
                 currency.symbol,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onPrimaryContainer,
+                  color: Colors.white,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -606,15 +528,15 @@ class _CurrencyRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  '${currency.label} (${currency.code})',
+                  style: theme.textTheme.titleSmall,
                 ),
                 SizedBox(height: 2.h),
                 Text(
-                  '${currency.label} (${currency.code})',
-                  style: theme.textTheme.titleSmall,
+                  hint,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),

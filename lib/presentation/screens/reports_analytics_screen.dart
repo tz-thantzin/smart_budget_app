@@ -1,21 +1,23 @@
 import 'package:budget_app/core/constants/app_currency.dart';
 import 'package:budget_app/core/extensions/build_context_extensions.dart';
 import 'package:budget_app/core/services/report_pdf_export_service.dart';
+import 'package:budget_app/core/shared_widgets/app_panel.dart';
 import 'package:budget_app/core/shared_widgets/app_scaffold.dart';
+import 'package:budget_app/core/shared_widgets/app_state_views.dart';
+import 'package:budget_app/core/theme/app_theme.dart';
 import 'package:budget_app/core/utils/formatters.dart';
-import 'package:budget_app/domain/entities/category_entity.dart';
 import 'package:budget_app/domain/entities/enums.dart';
-import 'package:budget_app/domain/entities/transaction_entity.dart';
-import 'package:budget_app/presentation/viewmodels/category_viewmodel.dart';
 import 'package:budget_app/presentation/viewmodels/reports_viewmodel.dart';
-import 'package:budget_app/presentation/viewmodels/settings_viewmodel.dart';
+import 'package:budget_app/presentation/widgets/category_avatar.dart';
+import 'package:budget_app/presentation/widgets/currency_note.dart';
+import 'package:budget_app/presentation/widgets/transaction_tile.dart';
 import 'package:budget_app/router/app_routes.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ReportsAnalyticsScreen extends HookConsumerWidget {
   const ReportsAnalyticsScreen({super.key});
@@ -23,56 +25,56 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.localization;
-    final currencyCode = ref.watch(currentCurrencyCodeProvider);
+    final titleStyle = Theme.of(context).textTheme.titleMedium;
     final isExporting = useState(false);
     final summaryAsync = ref.watch(reportsViewModelProvider);
-    final vm = ref.read(reportsViewModelProvider.notifier);
+    final filter = ref.read(reportFilterProvider.notifier);
     final exportService = useMemoized(() => const ReportPdfExportService());
+    final summary = summaryAsync.value;
 
     return AppScaffold(
       title: l10n.reports,
       actions: [
-        Padding(
-          padding: EdgeInsets.only(right: 8.w),
-          child: isExporting.value
-              ? Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14.w),
-                  child: SizedBox(
-                    width: 20.w,
-                    height: 20.w,
-                    child: CircularProgressIndicator(strokeWidth: 2.w),
+        if (isExporting.value)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            child: SizedBox.square(
+              dimension: 20.w,
+              child: CircularProgressIndicator(strokeWidth: 2.w),
+            ),
+          )
+        else
+          IconButton(
+            onPressed: summary == null
+                ? null
+                : () => _export(
+                    context: context,
+                    summary: summary,
+                    exportService: exportService,
+                    isExporting: isExporting,
                   ),
-                )
-              : IconButton.filledTonal(
-                  onPressed: summaryAsync.hasValue
-                      ? () => _export(
-                          context: context,
-                          summary: summaryAsync.requireValue,
-                          currencyCode: currencyCode,
-                          exportService: exportService,
-                          isExporting: isExporting,
-                        )
-                      : null,
-                  tooltip: l10n.exportPdf,
-                  icon: const Icon(Icons.file_download_rounded),
-                ),
-        ),
+            tooltip: l10n.exportPdf,
+            icon: const Icon(Icons.file_download_outlined),
+          ),
       ],
       child: summaryAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text(e.toString())),
+        skipLoadingOnReload: true,
+        loading: () => const AppLoadingView(),
+        error: (_, _) => AppErrorView(
+          onRetry: () => ref.invalidate(reportsViewModelProvider),
+        ),
         data: (summary) => ListView(
-          padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 24.h),
+          padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 24.h),
           children: [
             _PeriodTabs(
               value: summary.periodType,
-              onChanged: vm.changePeriod,
+              onChanged: filter.changePeriod,
             ),
-            SizedBox(height: 16.h),
+            SizedBox(height: 8.h),
             _PeriodNavigator(
               label: _periodLabel(context, summary),
-              onPrevious: () => vm.shiftPeriod(-1),
-              onNext: summary.canGoForward ? null : () => vm.shiftPeriod(1),
+              onPrevious: () => filter.shiftPeriod(-1),
+              onNext: summary.canGoForward ? () => filter.shiftPeriod(1) : null,
               onTapDate: () async {
                 final picked = await showDatePicker(
                   context: context,
@@ -80,21 +82,29 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
                   firstDate: DateTime(2000),
                   lastDate: DateTime.now(),
                 );
-                if (picked != null) vm.setReferenceDate(picked);
+                if (picked != null) filter.setReferenceDate(picked);
               },
             ),
-            SizedBox(height: 16.h),
-            _StatsRow(
-              spent: summary.totalExpense,
-              income: summary.totalIncome,
-              currencyCode: currencyCode,
+            SizedBox(height: 8.h),
+            CurrencyWallet(
+              notes: [
+                for (final total in summary.currencyTotals)
+                  CurrencyNote(
+                    currencyCode: total.currencyCode,
+                    amount: total.expense,
+                    caption: l10n.totalSpent,
+                    details: [
+                      NoteDetail(l10n.income, total.income),
+                      NoteDetail(l10n.net, total.balance),
+                    ],
+                    expanded: total.currencyCode == summary.currencyCode,
+                    onTap: () => filter.changeCurrency(total.currencyCode),
+                  ),
+              ],
             ),
             if (summary.periodType != ReportPeriodType.day) ...[
-              SizedBox(height: 20.h),
-              Text(
-                l10n.spendingTrend,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              SizedBox(height: 24.h),
+              Text(l10n.spendingTrend, style: titleStyle),
               SizedBox(height: 10.h),
               _SpendBarChart(
                 buckets: _formatChartBuckets(
@@ -102,33 +112,23 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
                   summary.periodType,
                   summary.chartBuckets,
                 ),
-                currencyCode: currencyCode,
-                scrollable: summary.periodType == ReportPeriodType.month,
+                currencyCode: summary.currencyCode,
               ),
             ],
-            SizedBox(height: 22.h),
-            Text(
-              l10n.topCategories,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            SizedBox(height: 24.h),
+            Text(l10n.topCategories, style: titleStyle),
             SizedBox(height: 10.h),
             _TopCategoriesPanel(
               topCategories: summary.topCategories,
-              currencyCode: currencyCode,
+              currencyCode: summary.currencyCode,
             ),
-            SizedBox(height: 22.h),
+            SizedBox(height: 24.h),
             Text(
-              l10n.transactionsHeader(
-                summary.sortedTransactions.length.toString(),
-              ),
-              style: Theme.of(context).textTheme.titleMedium,
+              l10n.transactionsHeader(summary.transactions.length.toString()),
+              style: titleStyle,
             ),
             SizedBox(height: 10.h),
-            _TransactionsList(
-              transactions: summary.sortedTransactions,
-              categoryById: summary.categoryById,
-              currencyCode: currencyCode,
-            ),
+            _TransactionsPanel(summary: summary),
           ],
         ),
       ),
@@ -138,7 +138,6 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
   Future<void> _export({
     required BuildContext context,
     required ReportSummaryState summary,
-    required String currencyCode,
     required ReportPdfExportService exportService,
     required ValueNotifier<bool> isExporting,
   }) async {
@@ -155,18 +154,20 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
       ..showSnackBar(SnackBar(content: Text(l10n.exportingPdf)));
 
     try {
-      await exportService.exportReport(
-        periodSubtitle: _periodLabel(context, summary),
+      final periodSubtitle = _periodLabel(context, summary);
+      final bytes = await exportService.buildReport(
+        periodSubtitle: periodSubtitle,
         startDate: summary.periodStart,
         endDate: summary.periodEnd,
         localeTag: Localizations.localeOf(context).toLanguageTag(),
-        currencyCode: currencyCode,
-        currencyDecimalDigits: AppCurrency.fromCode(currencyCode).decimalDigits,
-        transactions: summary.allTransactions,
+        currencyCode: summary.currencyCode,
+        currencyDecimalDigits: AppCurrency.fromCode(summary.currencyCode)
+            .decimalDigits,
+        transactions: summary.transactions,
         categoryNames: categoryNames,
-        totalExpense: summary.totalExpense,
-        totalIncome: summary.totalIncome,
-        net: summary.net,
+        totalExpense: summary.selectedTotal.expense,
+        totalIncome: summary.selectedTotal.income,
+        net: summary.selectedTotal.balance,
         strings: ReportPdfExportStrings(
           reportTitle: l10n.expenseReport,
           summarySection: l10n.reportSummary,
@@ -188,6 +189,13 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
           incomeLabel: l10n.income,
         ),
       );
+      await exportService.shareReport(
+        bytes: bytes,
+        title: l10n.expenseReport,
+        periodSubtitle: periodSubtitle,
+        startDate: summary.periodStart,
+        endDate: summary.periodEnd,
+      );
       if (!context.mounted) return;
       messenger
         ..hideCurrentSnackBar()
@@ -204,20 +212,14 @@ class ReportsAnalyticsScreen extends HookConsumerWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Locale-dependent label helpers (presentation only — no business logic)
-// ---------------------------------------------------------------------------
-
 String _periodLabel(BuildContext context, ReportSummaryState summary) {
   final tag = Localizations.localeOf(context).toLanguageTag();
   return switch (summary.periodType) {
-    ReportPeriodType.day =>
-      DateFormat.yMMMEd(tag).format(summary.periodStart),
+    ReportPeriodType.day => DateFormat.yMMMEd(tag).format(summary.periodStart),
     ReportPeriodType.week =>
       '${DateFormat.MMMd(tag).format(summary.periodStart)} - '
           '${DateFormat.yMMMd(tag).format(summary.periodEnd)}',
-    ReportPeriodType.month =>
-      DateFormat.yMMMM(tag).format(summary.periodStart),
+    ReportPeriodType.month => DateFormat.yMMMM(tag).format(summary.periodStart),
     ReportPeriodType.year => DateFormat.y(tag).format(summary.periodStart),
   };
 }
@@ -228,24 +230,30 @@ List<_ChartBucket> _formatChartBuckets(
   List<ReportChartBucket> buckets,
 ) {
   final tag = Localizations.localeOf(context).toLanguageTag();
-  final fmt = switch (type) {
+  final axisFormat = switch (type) {
     ReportPeriodType.week => DateFormat.E(tag),
     ReportPeriodType.month => DateFormat.d(tag),
     _ => DateFormat.MMM(tag),
   };
+  final titleFormat = type == ReportPeriodType.year
+      ? DateFormat.yMMMM(tag)
+      : DateFormat.yMMMd(tag);
+
+  bool hasAxisLabel(DateTime date) =>
+      type != ReportPeriodType.month || date.day == 1 || date.day % 5 == 0;
+
   return [
-    for (final b in buckets)
+    for (final bucket in buckets)
       _ChartBucket(
-        label: fmt.format(b.date),
-        expense: b.expense,
-        income: b.income,
+        axisLabel: hasAxisLabel(bucket.date)
+            ? axisFormat.format(bucket.date)
+            : '',
+        title: titleFormat.format(bucket.date),
+        expense: bucket.expense,
+        income: bucket.income,
       ),
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Widgets
-// ---------------------------------------------------------------------------
 
 class _PeriodTabs extends StatelessWidget {
   const _PeriodTabs({required this.value, required this.onChanged});
@@ -287,202 +295,71 @@ class _PeriodNavigator extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.localization;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.45,
+    return Row(
+      children: [
+        IconButton(
+          onPressed: onPrevious,
+          tooltip: l10n.previousPeriodLabel,
+          icon: const Icon(Icons.chevron_left_rounded),
         ),
-        borderRadius: BorderRadius.circular(16.r),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: onPrevious,
-            tooltip: l10n.previousPeriodLabel,
-            icon: const Icon(Icons.chevron_left_rounded),
-          ),
-          Expanded(
-            child: InkWell(
-              onTap: onTapDate,
-              borderRadius: BorderRadius.circular(12.r),
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 10.h),
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleMedium,
-                ),
+        Expanded(
+          child: InkWell(
+            onTap: onTapDate,
+            borderRadius: BorderRadius.circular(12.r),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 10.h),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
               ),
             ),
           ),
-          IconButton(
-            onPressed: onNext,
-            tooltip: l10n.nextPeriodLabel,
-            icon: const Icon(Icons.chevron_right_rounded),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatsRow extends StatelessWidget {
-  const _StatsRow({
-    required this.spent,
-    required this.income,
-    required this.currencyCode,
-  });
-
-  final double spent;
-  final double income;
-  final String currencyCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.localization;
-    final theme = Theme.of(context);
-    final net = income - spent;
-    return Row(
-      children: [
-        Expanded(
-          child: _StatTile(
-            label: l10n.totalSpent,
-            amount: spent,
-            currencyCode: currencyCode,
-            color: theme.colorScheme.error,
-            background: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-            icon: Icons.south_rounded,
-          ),
         ),
-        SizedBox(width: 10.w),
-        Expanded(
-          child: _StatTile(
-            label: l10n.income,
-            amount: income,
-            currencyCode: currencyCode,
-            color: theme.colorScheme.tertiary,
-            background: theme.colorScheme.tertiaryContainer.withValues(
-              alpha: 0.45,
-            ),
-            icon: Icons.north_rounded,
-          ),
-        ),
-        SizedBox(width: 10.w),
-        Expanded(
-          child: _StatTile(
-            label: l10n.net,
-            amount: net,
-            currencyCode: currencyCode,
-            color: net >= 0
-                ? theme.colorScheme.primary
-                : theme.colorScheme.error,
-            background: theme.colorScheme.primaryContainer.withValues(
-              alpha: 0.45,
-            ),
-            icon: net >= 0
-                ? Icons.trending_up_rounded
-                : Icons.trending_down_rounded,
-          ),
+        IconButton(
+          onPressed: onNext,
+          tooltip: l10n.nextPeriodLabel,
+          icon: const Icon(Icons.chevron_right_rounded),
         ),
       ],
     );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.label,
-    required this.amount,
-    required this.currencyCode,
-    required this.color,
-    required this.background,
-    required this.icon,
-  });
-
-  final String label;
-  final double amount;
-  final String currencyCode;
-  final Color color;
-  final Color background;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.all(12.w),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(16.r),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: color, size: 16.sp),
-              SizedBox(width: 6.w),
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 8.h),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              Formatters.currency(amount, currencyCode: currencyCode),
-              style: theme.textTheme.titleMedium?.copyWith(color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ChartBucket {
   const _ChartBucket({
-    required this.label,
+    required this.axisLabel,
+    required this.title,
     required this.expense,
     required this.income,
   });
 
-  final String label;
+  final String axisLabel;
+  final String title;
   final double expense;
   final double income;
 }
 
 class _SpendBarChart extends StatelessWidget {
-  const _SpendBarChart({
-    required this.buckets,
-    required this.currencyCode,
-    required this.scrollable,
-  });
+  const _SpendBarChart({required this.buckets, required this.currencyCode});
 
   final List<_ChartBucket> buckets;
   final String currencyCode;
-  final bool scrollable;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.localization;
-    final expenseColor = theme.colorScheme.error;
-    final incomeColor = theme.colorScheme.tertiary;
+    final expenseColor = theme.colorScheme.currencyAccent(
+      AppCurrency.fromCode(currencyCode),
+    );
+    final incomeColor = theme.colorScheme.income;
     final mutedColor = theme.colorScheme.surfaceContainerHighest;
     final maxValue = buckets.fold<double>(0, (max, b) {
       final localMax = b.expense > b.income ? b.expense : b.income;
       return localMax > max ? localMax : max;
     });
     final isEmpty = maxValue == 0;
-    final bucketWidth = scrollable ? 30.0 : 0.0;
 
     final columns = [
       for (final bucket in buckets)
@@ -495,63 +372,39 @@ class _SpendBarChart extends StatelessWidget {
           currencyCode: currencyCode,
           expenseLabel: l10n.expense,
           incomeLabel: l10n.income,
-          fixedWidth: scrollable ? bucketWidth : null,
         ),
     ];
 
-    return Container(
+    return AppPanel(
       padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 10.h),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _LegendDot(color: expenseColor, label: l10n.expense),
+            SizedBox(width: 12.w),
+            _LegendDot(color: incomeColor, label: l10n.income),
+          ],
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              _LegendDot(color: expenseColor, label: l10n.expense),
-              SizedBox(width: 12.w),
-              _LegendDot(color: incomeColor, label: l10n.income),
-            ],
-          ),
-          SizedBox(height: 10.h),
-          SizedBox(
-            height: 140.h,
-            child: isEmpty
-                ? Center(
-                    child: Text(
-                      l10n.noTransactionsInPeriod,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  )
-                : scrollable
-                ? SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (final column in columns)
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 2.w),
-                            child: column,
-                          ),
-                      ],
-                    ),
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (final column in columns) Expanded(child: column),
-                    ],
+        SizedBox(height: 10.h),
+        SizedBox(
+          height: 140.h,
+          child: isEmpty
+              ? Center(
+                  child: Text(
+                    l10n.noTransactionsInPeriod,
+                    style: theme.textTheme.bodySmall,
                   ),
-          ),
-        ],
-      ),
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: buckets.length > 12 ? 2.w : 8.w,
+                  children: [
+                    for (final column in columns) Expanded(child: column),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 }
@@ -599,7 +452,6 @@ class _BucketColumn extends StatelessWidget {
     required this.currencyCode,
     required this.expenseLabel,
     required this.incomeLabel,
-    this.fixedWidth,
   });
 
   final _ChartBucket bucket;
@@ -610,63 +462,65 @@ class _BucketColumn extends StatelessWidget {
   final String currencyCode;
   final String expenseLabel;
   final String incomeLabel;
-  final double? fixedWidth;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final maxBarHeight = 100.h;
-    final width = fixedWidth;
-
-    final column = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: maxBarHeight,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MiniBar(
-                value: bucket.expense,
-                maxValue: maxValue,
-                maxBarHeight: maxBarHeight,
-                color: expenseColor,
-                mutedColor: mutedColor,
-              ),
-              SizedBox(width: 2.w),
-              _MiniBar(
-                value: bucket.income,
-                maxValue: maxValue,
-                maxBarHeight: maxBarHeight,
-                color: incomeColor,
-                mutedColor: mutedColor,
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: 4.h),
-        Text(
-          bucket.label,
-          maxLines: 1,
-          overflow: TextOverflow.clip,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 10.sp,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
 
     return Tooltip(
       message: _tooltipMessage(),
-      child: width != null ? SizedBox(width: width, child: column) : column,
+      triggerMode: TooltipTriggerMode.tap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: maxBarHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _MiniBar(
+                  value: bucket.expense,
+                  maxValue: maxValue,
+                  maxBarHeight: maxBarHeight,
+                  color: expenseColor,
+                  mutedColor: mutedColor,
+                ),
+                SizedBox(width: 1.w),
+                _MiniBar(
+                  value: bucket.income,
+                  maxValue: maxValue,
+                  maxBarHeight: maxBarHeight,
+                  color: incomeColor,
+                  mutedColor: mutedColor,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: 4.h),
+          SizedBox(
+            height: 18.h,
+            child: OverflowBox(
+              maxWidth: 40.w,
+              child: Text(
+                bucket.axisLabel,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 10.sp,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   String _tooltipMessage() {
-    final parts = <String>[bucket.label];
+    final parts = [bucket.title];
     if (bucket.expense > 0) {
       parts.add(
         '$expenseLabel ${Formatters.currency(bucket.expense, currencyCode: currencyCode)}',
@@ -677,7 +531,7 @@ class _BucketColumn extends StatelessWidget {
         '$incomeLabel ${Formatters.currency(bucket.income, currencyCode: currencyCode)}',
       );
     }
-    return parts.join(' · ');
+    return parts.join('\n');
   }
 }
 
@@ -725,202 +579,117 @@ class _TopCategoriesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return AppPanel(
+      padding: EdgeInsets.symmetric(vertical: 6.h),
+      children: [
+        if (topCategories.isEmpty)
+          AppEmptyView(
+            icon: Icons.pie_chart_outline_rounded,
+            message: context.localization.noExpenseForPeriod,
+          ),
+        for (final spend in topCategories)
+          _CategoryRow(spend: spend, currencyCode: currencyCode),
+      ],
+    );
+  }
+}
+
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({required this.spend, required this.currencyCode});
+
+  final ReportCategorySpend spend;
+  final String currencyCode;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = context.localization;
-    if (topCategories.isEmpty) {
-      return _EmptyPanel(message: l10n.noExpenseForPeriod);
-    }
-    return Container(
-      padding: EdgeInsets.all(14.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
+    final category = spend.category;
+    final color = category == null
+        ? theme.colorScheme.outline
+        : theme.colorScheme.onSurfaceTint(Color(category.colorHex));
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+      child: Row(
         children: [
-          for (var i = 0; i < topCategories.length; i++) ...[
-            if (i > 0) SizedBox(height: 12.h),
-            _CategoryRow(
-              entry: topCategories[i],
-              currencyCode: currencyCode,
-              fallbackName: l10n.unknownCategory,
+          CategoryAvatar(category: category),
+          SizedBox(width: 12.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        category?.name ?? context.localization.unknownCategory,
+                        style: theme.textTheme.bodyLarge,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    Text(
+                      Formatters.currency(
+                        spend.amount,
+                        currencyCode: currencyCode,
+                      ),
+                      style: theme.textTheme.labelLarge?.tabular,
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: spend.share,
+                        minHeight: 6.h,
+                        color: color,
+                        backgroundColor: color.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(6.r),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 48.w,
+                      child: Text(
+                        '${(spend.share * 100).round()}%',
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.bodySmall?.tabular,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );
   }
 }
 
-class _CategoryRow extends StatelessWidget {
-  const _CategoryRow({
-    required this.entry,
-    required this.currencyCode,
-    required this.fallbackName,
-  });
+class _TransactionsPanel extends StatelessWidget {
+  const _TransactionsPanel({required this.summary});
 
-  final ReportCategorySpend entry;
-  final String currencyCode;
-  final String fallbackName;
+  final ReportSummaryState summary;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final category = entry.category;
-    final color = category == null
-        ? theme.colorScheme.primary
-        : Color(category.colorHex);
-    final icon = category == null
-        ? Icons.label_off_rounded
-        : categoryIconFromCodePoint(category.iconCodePoint);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return AppPanel(
+      padding: EdgeInsets.zero,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 30.w,
-              height: 30.w,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(10.r),
-              ),
-              child: Icon(icon, size: 16.sp, color: color),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: Text(
-                category?.name ?? fallbackName,
-                style: theme.textTheme.bodyLarge,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            SizedBox(width: 8.w),
-            Text(
-              Formatters.currency(entry.amount, currencyCode: currencyCode),
-              style: theme.textTheme.titleSmall?.copyWith(color: color),
-            ),
-          ],
-        ),
-        SizedBox(height: 6.h),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6.r),
-          child: LinearProgressIndicator(
-            value: entry.relativeRatio.clamp(0, 1).toDouble(),
-            minHeight: 6.h,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation<Color>(color),
+        if (summary.transactions.isEmpty)
+          AppEmptyView(
+            icon: Icons.receipt_long_outlined,
+            message: context.localization.noTransactionsInPeriod,
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TransactionsList extends StatelessWidget {
-  const _TransactionsList({
-    required this.transactions,
-    required this.categoryById,
-    required this.currencyCode,
-  });
-
-  final List<TransactionEntity> transactions;
-  final Map<String, CategoryEntity> categoryById;
-  final String currencyCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.localization;
-    if (transactions.isEmpty) {
-      return _EmptyPanel(message: l10n.noTransactionsInPeriod);
-    }
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.symmetric(vertical: 4.h),
-        itemCount: transactions.length,
-        separatorBuilder: (_, _) => Divider(
-          height: 1,
-          indent: 16.w,
-          endIndent: 16.w,
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
-        ),
-        itemBuilder: (context, index) {
-          final transaction = transactions[index];
-          final category = categoryById[transaction.categoryId];
-          final isExpense = transaction.type == TransactionType.expense;
-          final typeColor = isExpense
-              ? theme.colorScheme.error
-              : theme.colorScheme.tertiary;
-          final categoryColor =
-              category == null ? typeColor : Color(category.colorHex);
-          final iconData = category == null
-              ? (isExpense ? Icons.south_rounded : Icons.north_rounded)
-              : categoryIconFromCodePoint(category.iconCodePoint);
-          return ListTile(
+        for (final transaction in summary.transactions)
+          TransactionTile(
+            transaction: transaction,
+            category: summary.categoryById[transaction.categoryId],
             onTap: () =>
                 context.push(AppRoutes.transactionDetail, extra: transaction),
-            leading: CircleAvatar(
-              backgroundColor: categoryColor.withValues(alpha: 0.18),
-              child: Icon(iconData, color: categoryColor, size: 18.sp),
-            ),
-            title: Text(transaction.title),
-            subtitle: Text(
-              '${category?.name ?? l10n.unknownCategory} · '
-              '${Formatters.date(transaction.dateTime)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Text(
-              '${isExpense ? '-' : '+'}'
-              '${Formatters.currency(transaction.amount, currencyCode: currencyCode)}',
-              style: theme.textTheme.titleSmall?.copyWith(color: typeColor),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _EmptyPanel extends StatelessWidget {
-  const _EmptyPanel({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: EdgeInsets.symmetric(vertical: 24.h, horizontal: 16.w),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Center(
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
           ),
-        ),
-      ),
+      ],
     );
   }
 }
